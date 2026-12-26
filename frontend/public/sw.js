@@ -4,7 +4,7 @@
  *  - A few public lists the forms need (LGAs, wards, crops) are saved so forms still open offline.
  *  - Private data (anything with a sign-in) is NEVER saved here.
  * Bump VERSION to force phones to drop old copies. */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `jagric-shell-${VERSION}`;
 const PUBLIC_API = `jagric-public-${VERSION}`;
 const PUBLIC_PATHS = [/\/locations\/lgas(\/[^/]+\/wards)?$/, /\/storage\/crops$/];

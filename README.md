@@ -34,6 +34,14 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
 | **Officer visits and feedback** | Staff, farmers | Schedule a visit from a complaint; the farmer is notified. Officers complete visits with a note. When a complaint is resolved the farmer can rate the service once (1 to 5). Admins see each officer's workload and average rating. |
 | **Input requests** (`/inputs`) | Farmers, LGA staff | Farmers request seed or fertiliser; LGA admins approve, reject (with a reason) and mark as distributed. The app only tracks requests; it defines no subsidy scheme or entitlement. |
 
+## Look and feel
+
+- **Dark by default, light for bright sun.** The sun/moon button in the header switches and remembers the choice.
+- **Animated farm backdrop.** Tools, seed packets, fertiliser sacks and grain drift slowly behind every page. It pauses when the tab is hidden, switches off for people who ask their phone for reduced motion, and can be turned off with "Animated background" in the footer.
+- **App-style menus.** Signed-in users get a side menu on large screens and a bottom tab bar with a "More" sheet on phones.
+- **Fonts** (Onest and Bricolage Grotesque, both SIL Open Font License) are bundled in `frontend/src/assets/fonts`, so nothing is fetched from another site. Hausa mode uses Onest throughout because it covers the hooked letters (ɓ, ɗ, ƙ, ƴ).
+- Colours live as tokens at the top of `frontend/src/styles.css`; change them there for both themes.
+
 ## Roles
 
 | Role | Can do |

@@ -14,7 +14,8 @@ export default defineConfig({
     viteSingleFile(),
     { name: "inline-favicon", transformIndexHtml: (html: string) => html
         .replace(/href="[^"]*favicon\.svg"/, `href="${favicon}"`)
-        .replace(/\s*<link rel="(manifest|apple-touch-icon)"[^>]*>/g, "") },
+        .replace(/\s*<link rel="(manifest|apple-touch-icon)"[^>]*>/g, "")
+        .replace(/\s*<script src="\.?\/theme-init\.js"><\/script>/, "") },
   ],
   build: { outDir: "dist-single", emptyOutDir: true },
 });

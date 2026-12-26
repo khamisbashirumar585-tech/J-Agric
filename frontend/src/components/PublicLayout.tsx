@@ -1,30 +1,83 @@
-import { useEffect, useState } from "react";
-import { Bell, Languages, Leaf, LogOut, Menu, UserRound, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  Bell,
+  Bot,
+  ClipboardCheck,
+  CloudSun,
+  Ellipsis,
+  Languages,
+  LayoutDashboard,
+  LogOut,
+  Megaphone,
+  Menu,
+  Moon,
+  NotebookPen,
+  PackageOpen,
+  SearchCheck,
+  Settings2,
+  Sprout,
+  Stethoscope,
+  Store,
+  Sun,
+  UserRound,
+  Users,
+  Warehouse,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { API_CONFIGURED, NOT_CONFIGURED_MESSAGE, api } from "../lib/api";
 import { roleHome, useAuth } from "../lib/auth";
 import { ROLE_LABELS } from "../lib/types";
 import { useI18n } from "../lib/i18n";
+import { useMotion, useTheme } from "../lib/theme";
+import AgriBackdrop from "./AgriBackdrop";
 import OfflineBanner from "./OfflineBanner";
 import { ErrorBoundary } from "./ui";
 
+type NavItem = { to: string; label: string; icon: LucideIcon; group?: string };
+
+/** How strongly the moving farm backdrop shows: loud on the front door, quiet on data-heavy pages. */
+function backdropStrength(path: string, signedIn: boolean): number {
+  if (path === "/") return 1;
+  if (path.startsWith("/admin") || path.includes("dashboard") || path.startsWith("/officer")) return 0.35;
+  if (path === "/login" || path === "/farmer/register" || !signedIn) return 0.8;
+  return 0.5;
+}
+
 export default function PublicLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const { lang, setLang, t } = useI18n();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const motion = useMotion();
 
-  const closeMenu = () => setMenuOpen(false);
   const isLanding = location.pathname === "/";
+  const isFarmer = user?.role === "farmer";
   const isAdmin = user?.role === "lga_admin" || user?.role === "state_admin" || user?.role === "super_admin";
   const isStateLevel = user?.role === "state_admin" || user?.role === "super_admin";
 
+  const closeAll = () => {
+    setMenuOpen(false);
+    setMoreOpen(false);
+  };
+
   useEffect(() => {
     window.scrollTo(0, 0);
-    closeMenu();
+    closeAll();
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
 
   useEffect(() => {
     if (!user) {
@@ -47,121 +100,258 @@ export default function PublicLayout() {
 
   function handleSignOut() {
     signOut();
-    closeMenu();
+    closeAll();
     navigate("/");
   }
 
+  // The signed-in menu: the first four go on the phone tab bar, everything shows in the side rail and "More".
+  const items = useMemo<NavItem[]>(() => {
+    if (!user) return [];
+    const home: NavItem = { to: roleHome(user.role), label: isFarmer ? "My dashboard" : "Dashboard", icon: LayoutDashboard };
+    if (isFarmer) {
+      return [
+        home,
+        { to: "/ai-assistant", label: "AI assistant", icon: Bot, group: "Ask and diagnose" },
+        { to: "/crop-doctor", label: "Crop Doctor", icon: Stethoscope, group: "Ask and diagnose" },
+        { to: "/farm", label: "Farm records", icon: NotebookPen, group: "My farm" },
+        { to: "/storage", label: "Storage", icon: Warehouse, group: "Ask and diagnose" },
+        { to: "/weather", label: "Weather", icon: CloudSun, group: "My farm" },
+        { to: "/markets", label: "Market prices", icon: Store, group: "My farm" },
+        { to: "/inputs", label: "Seed and fertiliser", icon: PackageOpen, group: "My farm" },
+        { to: "/complaints/new", label: "Report a problem", icon: ClipboardCheck, group: "Services" },
+        { to: "/programmes", label: "Programmes", icon: Megaphone, group: "Services" },
+        { to: "/notifications", label: "Notifications", icon: Bell, group: "Services" },
+      ];
+    }
+    const list: NavItem[] = [home];
+    if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
+    list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
+    if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
+    if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
+    list.push({ to: "/notifications", label: "Notifications", icon: Bell });
+    return list;
+  }, [user, isFarmer, isAdmin, isStateLevel]);
+
+  const tabItems = items.slice(0, 4);
+  const groups = useMemo(() => {
+    const order: string[] = [];
+    const map: Record<string, NavItem[]> = {};
+    for (const item of items) {
+      const key = item.group ?? "";
+      if (!map[key]) {
+        map[key] = [];
+        order.push(key);
+      }
+      map[key].push(item);
+    }
+    return order.map((key) => ({ key, list: map[key] }));
+  }, [items]);
+
+  const unreadBadge = unread > 0 ? <span className="badge-count">{unread > 99 ? "99+" : unread}</span> : null;
+  const initial = user?.full_name?.trim().charAt(0).toUpperCase() ?? "";
+
   return (
-    <div className="site-shell">
-      <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>Skip to main content</a>
+    <div className={`site-shell${user ? " has-rail" : ""}${location.pathname === "/ai-assistant" ? " is-chat" : ""}`}>
+      <AgriBackdrop strength={backdropStrength(location.pathname, Boolean(user))} />
+      <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("Skip to main content")}</a>
+
       <header className="site-header print-hide">
         <div className="header-inner">
-          <Link className="brand" to="/" onClick={closeMenu} aria-label="J-AGRIC AI home">
-            <span className="brand-mark" aria-hidden="true"><Leaf size={22} /></span>
+          <Link className="brand" to="/" onClick={closeAll} aria-label="J-AGRIC AI home">
+            <span className="brand-mark" aria-hidden="true"><Sprout size={20} /></span>
             <span>
               <strong>J-AGRIC AI</strong>
               <small>Jigawa State</small>
             </span>
           </Link>
 
-          <button type="button" className="nav-lang" onClick={() => setLang(lang === "ha" ? "en" : "ha")} aria-label="Change language: English or Hausa">
-            <Languages size={16} aria-hidden="true" /> {lang === "ha" ? "English" : "Hausa"}
-          </button>
+          {!user && (
+            <nav id="primary-navigation" className={`primary-nav ${menuOpen ? "is-open" : ""}`} aria-label="Primary navigation">
+              {isLanding && (
+                <>
+                  <a href="#services" onClick={closeAll}>{t("Services")}</a>
+                  <a href="#how-it-works" onClick={closeAll}>{t("How it works")}</a>
+                </>
+              )}
+              {!isLanding && <Link to="/" onClick={closeAll}>{t("Home")}</Link>}
+              <NavLink to="/crop-doctor" onClick={closeAll}>{t("Crop Doctor")}</NavLink>
+              <NavLink to="/complaints/track" onClick={closeAll}>{t("Track complaint")}</NavLink>
+              <NavLink to="/programmes" onClick={closeAll}>{t("Programmes")}</NavLink>
+              <NavLink to="/farmer/register" onClick={closeAll}>{t("Register")}</NavLink>
+            </nav>
+          )}
 
-          <button
-            className="menu-button"
-            type="button"
-            aria-expanded={menuOpen}
-            aria-controls="primary-navigation"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            {menuOpen ? <X size={22} /> : <Menu size={22} />}
-            <span className="sr-only">Toggle navigation</span>
-          </button>
+          <span className="header-spacer" />
 
-          <nav id="primary-navigation" className={`primary-nav ${menuOpen ? "is-open" : ""}`} aria-label="Primary navigation">
-            {isLanding && !user && (
-              <>
-                <a href="#services" onClick={closeMenu}>Services</a>
-                <a href="#how-it-works" onClick={closeMenu}>How it works</a>
-              </>
-            )}
-            {!isLanding && <Link to="/" onClick={closeMenu}>{t("Home")}</Link>}
-            {user && <NavLink to={roleHome(user.role)} onClick={closeMenu}>{user.role === "farmer" ? t("My dashboard") : t("Dashboard")}</NavLink>}
-            {user?.role === "farmer" && <NavLink to="/complaints/new" onClick={closeMenu}>{t("Report a problem")}</NavLink>}
-            {!user && <NavLink to="/complaints/track" onClick={closeMenu}>{t("Track complaint")}</NavLink>}
-            {(!user || user.role === "farmer") && <NavLink to="/ai-assistant" onClick={closeMenu}>{t("AI assistant")}</NavLink>}
-            {(!user || user.role === "farmer") && <NavLink to="/crop-doctor" onClick={closeMenu}>{t("Crop Doctor")}</NavLink>}
-            {(!user || user.role === "farmer") && <NavLink to="/storage" onClick={closeMenu}>{t("Storage")}</NavLink>}
-            {user?.role === "farmer" && <NavLink to="/farm" onClick={closeMenu}>{t("Farm records")}</NavLink>}
-            {user?.role === "farmer" && <NavLink to="/weather" onClick={closeMenu}>{t("Weather")}</NavLink>}
-            {user?.role === "farmer" && <NavLink to="/markets" onClick={closeMenu}>{t("Market prices")}</NavLink>}
-            {user?.role === "farmer" && <NavLink to="/inputs" onClick={closeMenu}>{t("Seed and fertiliser")}</NavLink>}
-            {isAdmin && <NavLink to="/admin/operations" onClick={closeMenu}>{t("Operations")}</NavLink>}
-            <NavLink to="/programmes" onClick={closeMenu}>{t("Programmes")}</NavLink>
-            {isAdmin && <NavLink to="/admin/staff" onClick={closeMenu}>Staff</NavLink>}
-            {isStateLevel && <NavLink to="/admin/programmes" onClick={closeMenu}>Manage programmes</NavLink>}
-            {user && (
-              <NavLink className="nav-bell" to="/notifications" onClick={closeMenu} aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
-                <Bell size={18} aria-hidden="true" />
-                <span className="nav-bell-text">{t("Notifications")}</span>
-                {unread > 0 && <span className="badge-count">{unread > 99 ? "99+" : unread}</span>}
-              </NavLink>
-            )}
+          <div className="header-tools">
+            <button type="button" className="nav-lang" onClick={() => setLang(lang === "ha" ? "en" : "ha")} aria-label="Change language: English or Hausa">
+              <Languages size={16} aria-hidden="true" /> <span className="lang-label">{lang === "ha" ? "English" : "Hausa"}</span>
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? t("Switch to light mode") : t("Switch to dark mode")}
+              title={theme === "dark" ? t("Switch to light mode") : t("Switch to dark mode")}
+            >
+              {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
             {user ? (
               <>
-                <NavLink className="nav-user" to="/account" onClick={closeMenu} title={ROLE_LABELS[user.role]}>
-                  <UserRound size={18} aria-hidden="true" /> {user.full_name.split(" ")[0]}
+                <NavLink className="nav-bell" to="/notifications" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+                  <Bell size={18} aria-hidden="true" />
+                  <span className="nav-bell-text">{t("Notifications")}</span>
+                  {unreadBadge}
+                </NavLink>
+                <NavLink className="avatar-chip" to="/account" title={ROLE_LABELS[user.role]}>
+                  <span aria-hidden="true">{initial || <UserRound size={16} />}</span>
+                  <span>{user.full_name.split(" ")[0]}</span>
                 </NavLink>
                 <button type="button" className="nav-signout" onClick={handleSignOut}><LogOut size={16} aria-hidden="true" /> {t("Sign out")}</button>
               </>
             ) : (
               <>
-                <NavLink to="/farmer/register" onClick={closeMenu}>{t("Register")}</NavLink>
-                <NavLink className="nav-login" to="/login" onClick={closeMenu}>{t("Sign in")}</NavLink>
+                <NavLink className="primary-nav-login nav-login" to="/login" onClick={closeAll}>{t("Sign in")}</NavLink>
+                <button
+                  className="menu-button"
+                  type="button"
+                  aria-expanded={menuOpen}
+                  aria-controls="primary-navigation"
+                  onClick={() => setMenuOpen((open) => !open)}
+                >
+                  {menuOpen ? <X size={22} /> : <Menu size={22} />}
+                  <span className="sr-only">Toggle navigation</span>
+                </button>
               </>
             )}
-          </nav>
+          </div>
         </div>
       </header>
 
       {!API_CONFIGURED && (
-        <div className="form-message form-error" role="alert" style={{ margin: 0, borderRadius: 0, textAlign: "center" }}>
+        <div className="form-message form-error setup-banner" role="alert">
           {NOT_CONFIGURED_MESSAGE} <Link to="/status">Open system check</Link>
         </div>
       )}
       <OfflineBanner />
-      <main id="main-content" tabIndex={-1}>
-        <ErrorBoundary key={location.pathname}>
-          <Outlet />
-        </ErrorBoundary>
-      </main>
 
-      <footer className="site-footer print-hide" id="contact">
-        <div className="footer-inner">
-          <div>
-            <div className="brand brand-footer">
-              <span className="brand-mark" aria-hidden="true"><Leaf size={22} /></span>
-              <span><strong>J-AGRIC AI</strong><small>Jigawa State</small></span>
+      <div className="app-body">
+        {user && (
+          <aside className="app-rail print-hide" aria-label="Main menu">
+            {groups.map(({ key, list }) => (
+              <div key={key || "main"}>
+                {key && <p className="rail-group">{t(key)}</p>}
+                <ul className="rail-list">
+                  {list.map((item) => (
+                    <li key={item.to}>
+                      <NavLink to={item.to} className="rail-link">
+                        <item.icon size={19} aria-hidden="true" />
+                        <span>{t(item.label)}</span>
+                        {item.to === "/notifications" && unreadBadge}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <p className="rail-group">{t("Account")}</p>
+            <ul className="rail-list">
+              <li>
+                <NavLink to="/account" className="rail-link">
+                  <UserRound size={19} aria-hidden="true" />
+                  <span>{t("My account")}</span>
+                </NavLink>
+              </li>
+            </ul>
+          </aside>
+        )}
+
+        <div className="app-content">
+          <main id="main-content" tabIndex={-1}>
+            <ErrorBoundary key={location.pathname}>
+              <Outlet />
+            </ErrorBoundary>
+          </main>
+
+          <footer className="site-footer print-hide" id="contact">
+            <div className="footer-inner">
+              <div>
+                <div className="brand brand-footer">
+                  <span className="brand-mark" aria-hidden="true"><Sprout size={20} /></span>
+                  <span><strong>J-AGRIC AI</strong><small>Jigawa State</small></span>
+                </div>
+                <p>Digital agricultural information and citizen services.</p>
+              </div>
+              <div>
+                <h2>Farmers</h2>
+                <Link to="/farmer/register">Farmer registration</Link>
+                <Link to="/complaints/track">Track a complaint</Link>
+                <Link to="/ai-assistant">AI assistant</Link>
+                <Link to="/crop-doctor">Crop Doctor</Link>
+                <Link to="/storage">Storage monitor</Link>
+                <Link to="/programmes">Government programmes</Link>
+              </div>
+              <div>
+                <h2>Government staff</h2>
+                <Link to="/login">Staff sign in</Link>
+              </div>
             </div>
-            <p>Digital agricultural information and citizen services.</p>
-          </div>
-          <div>
-            <h2>Farmers</h2>
-            <Link to="/farmer/register">Farmer registration</Link>
-            <Link to="/complaints/track">Track a complaint</Link>
-            <Link to="/ai-assistant">AI assistant</Link>
-            <Link to="/crop-doctor">Crop Doctor</Link>
-            <Link to="/storage">Storage monitor</Link>
-            <Link to="/programmes">Government programmes</Link>
-          </div>
-          <div>
-            <h2>Government staff</h2>
-            <Link to="/login">Staff sign in</Link>
-          </div>
+            <div className="footer-bottom">
+              <span>© {new Date().getFullYear()} J-AGRIC AI</span>
+              <button type="button" className="motion-toggle" onClick={motion.toggle} aria-pressed={motion.on}>
+                {motion.on ? t("Animated background: on") : t("Animated background: off")}
+              </button>
+            </div>
+          </footer>
         </div>
-        <div className="footer-bottom">© {new Date().getFullYear()} J-AGRIC AI</div>
-      </footer>
+      </div>
+
+      {user && (
+        <>
+          <nav className="tabbar print-hide" aria-label="Quick menu">
+            {tabItems.map((item) => (
+              <NavLink key={item.to} to={item.to} className="tab-link">
+                <item.icon size={22} aria-hidden="true" />
+                <span>{t(item.label)}</span>
+              </NavLink>
+            ))}
+            <button type="button" className="tab-link" aria-expanded={moreOpen} aria-haspopup="dialog" onClick={() => setMoreOpen((open) => !open)}>
+              <Ellipsis size={22} aria-hidden="true" />
+              <span>{t("More")}</span>
+            </button>
+          </nav>
+          {moreOpen && (
+            <>
+              <div className="sheet-backdrop" onClick={() => setMoreOpen(false)} />
+              <div className="more-sheet" role="dialog" aria-modal="true" aria-label={t("More")}>
+                <div className="sheet-grip" aria-hidden="true" />
+                <ul className="sheet-grid">
+                  {items.map((item) => (
+                    <li key={item.to}>
+                      <NavLink to={item.to} className="sheet-tile" onClick={() => setMoreOpen(false)}>
+                        <item.icon size={24} aria-hidden="true" />
+                        <span>{t(item.label)}</span>
+                        {item.to === "/notifications" && unreadBadge}
+                      </NavLink>
+                    </li>
+                  ))}
+                  <li>
+                    <NavLink to="/account" className="sheet-tile" onClick={() => setMoreOpen(false)}>
+                      <UserRound size={24} aria-hidden="true" />
+                      <span>{t("My account")}</span>
+                    </NavLink>
+                  </li>
+                </ul>
+                <div className="sheet-actions">
+                  <button type="button" className="button button-secondary" onClick={handleSignOut}>
+                    <LogOut size={16} aria-hidden="true" /> {t("Sign out")}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

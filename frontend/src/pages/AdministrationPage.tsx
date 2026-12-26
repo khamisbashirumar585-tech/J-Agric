@@ -43,8 +43,8 @@ type FarmerRow = {
 };
 type LgaRow = { lga_id: string; lga_name: string; is_active: boolean; farmers: number; complaints: number; resolved: number };
 
-const GREEN = "#27783b";
-const LIGHT = "#9cc8a7";
+const GREEN = "#3aae74";
+const LIGHT = "#f0b542";
 const PAGE = 20;
 type Tab = "overview" | "complaints" | "farmers" | "lgas";
 
