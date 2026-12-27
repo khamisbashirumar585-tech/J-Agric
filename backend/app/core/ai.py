@@ -13,6 +13,12 @@ class AIUnavailableError(RuntimeError):
     """Raised when the assistant cannot answer right now. The message is safe to show farmers."""
 
 
+PHOTO_RULES = (
+    "\n\nThe farmer has attached a photo. Describe what you can actually see that matters (crop, signs of damage, "
+    "the store or field), say how sure you are, and give practical next steps. A photo alone often cannot confirm a "
+    "disease or pest, so say so and suggest an extension officer where needed."
+)
+
 AGRICULTURAL_SYSTEM_PROMPT = """
 You are J-AGRIC AI, an agricultural information assistant for farmers in Jigawa State, Nigeria.
 
@@ -40,7 +46,8 @@ class AIProvider(ABC):
     name = "unknown"
 
     @abstractmethod
-    def reply(self, message: str, history: list[dict[str, str]], language: str) -> str:
+    def reply(self, message: str, history: list[dict[str, str]], language: str, image: tuple[bytes, str] | None = None) -> str:
+        """Answer a farmer's message. ``image`` is an optional photo (bytes, media type) sent with it."""
         raise NotImplementedError
 
     def generate(
@@ -62,8 +69,18 @@ class StubAgriculturalProvider(AIProvider):
 
     name = "stub"
 
-    def reply(self, message: str, history: list[dict[str, str]], language: str) -> str:
+    def reply(self, message: str, history: list[dict[str, str]], language: str, image: tuple[bytes, str] | None = None) -> str:
         lower = message.lower()
+        if image is not None:
+            if language == "ha":
+                return (
+                    "Wannan yanayin gwaji ne: ba zan iya duba hotuna ba tukuna. Idan aka haɗa AI na gaske, zan duba hoton gonarka. "
+                    "A yanzu, ka tuntuɓi jami'in faɗaɗa noma na ƙaramar hukumarka ka nuna masa matsalar."
+                )
+            return (
+                "This is demo mode, so I cannot look at photos yet. Once the real AI is connected I can look at a photo of your crop or store. "
+                "For now, show the problem to your local extension officer."
+            )
         if language == "ha":
             return (
                 "Wannan shawarar gabaɗaya ce. Duba yadda ruwa, ƙasa da iri suke a gonarka, "
@@ -104,7 +121,7 @@ class AnthropicProvider(AIProvider):
         self.api_key = api_key
         self.model = model
 
-    def reply(self, message: str, history: list[dict[str, str]], language: str) -> str:
+    def reply(self, message: str, history: list[dict[str, str]], language: str, image: tuple[bytes, str] | None = None) -> str:
         if not self.api_key:
             raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
         try:
@@ -123,13 +140,19 @@ class AnthropicProvider(AIProvider):
                 turns.append({"role": item["role"], "content": item["content"]})
         while turns and turns[0]["role"] != "user":
             turns.pop(0)
+        if image is not None and turns:
+            data, media_type = image
+            turns[-1]["content"] = [
+                {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": base64.b64encode(data).decode()}},
+                {"type": "text", "text": turns[-1]["content"]},
+            ]
 
         client = anthropic.Anthropic(api_key=self.api_key, timeout=45.0, max_retries=2)
         try:
             response = client.messages.create(
                 model=self.model,
                 max_tokens=900,
-                system=f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}.",
+                system=f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}." + (PHOTO_RULES if image is not None else ""),
                 messages=turns,
             )
         except anthropic.APIError as error:

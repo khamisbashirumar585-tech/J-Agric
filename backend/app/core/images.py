@@ -1,0 +1,163 @@
+"""AI picture generation (storage designs) and safe handling of photos sent to the assistant.
+
+Pictures are made by an outside image service. Without a key nothing is generated and the app says so;
+it never shows a stock picture or a drawing as if the AI had made it.
+"""
+
+import base64
+import io
+import logging
+from abc import ABC, abstractmethod
+
+import httpx
+
+from app.core.config import settings
+
+
+logger = logging.getLogger("jagric.images")
+
+
+class ImageUnavailableError(RuntimeError):
+    """The picture could not be made. The message is safe to show farmers."""
+
+
+class ImageProvider(ABC):
+    name = "unknown"
+    model = ""
+
+    @abstractmethod
+    def generate(self, prompt: str) -> tuple[bytes, str]:
+        """Return (image bytes, content type)."""
+        raise NotImplementedError
+
+
+def _fail(provider: str, response: httpx.Response) -> ImageUnavailableError:
+    logger.error("%s image request failed: HTTP %s %s", provider, response.status_code, response.text[:300])
+    if response.status_code in (400, 422):
+        return ImageUnavailableError("The image service could not make a picture for this design. Please try again later.")
+    if response.status_code in (401, 403):
+        return ImageUnavailableError("The image service is not set up correctly. Please tell the site owner.")
+    if response.status_code == 429:
+        return ImageUnavailableError("The image service is busy or out of credit. Please try again later.")
+    return ImageUnavailableError("The image service is not available right now. Please try again in a moment.")
+
+
+class OpenAIImageProvider(ImageProvider):
+    name = "openai"
+
+    def __init__(self, api_key: str, model: str, quality: str) -> None:
+        self.api_key = api_key
+        self.model = model or "gpt-image-1"
+        self.quality = quality
+
+    def generate(self, prompt: str) -> tuple[bytes, str]:
+        body: dict = {"model": self.model, "prompt": prompt, "size": "1024x1024", "n": 1}
+        if self.model.startswith("dall-e"):
+            body["response_format"] = "b64_json"
+        else:
+            body.update({"quality": self.quality, "output_format": "jpeg", "output_compression": 82})
+        try:
+            response = httpx.post(
+                "https://api.openai.com/v1/images/generations",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json=body,
+                timeout=120.0,
+            )
+        except httpx.HTTPError as error:
+            logger.error("OpenAI image request failed: %s", error)
+            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.") from error
+        if response.status_code != 200:
+            raise _fail("OpenAI", response)
+        try:
+            encoded = response.json()["data"][0]["b64_json"]
+            return base64.b64decode(encoded), "image/jpeg" if not self.model.startswith("dall-e") else "image/png"
+        except (KeyError, IndexError, ValueError, TypeError) as error:
+            raise ImageUnavailableError("The image service sent an answer we could not read. Please try again.") from error
+
+
+class GeminiImageProvider(ImageProvider):
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str) -> None:
+        self.api_key = api_key
+        self.model = model or "gemini-2.5-flash-image"
+
+    def generate(self, prompt: str) -> tuple[bytes, str]:
+        try:
+            response = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                headers={"x-goog-api-key": self.api_key},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                },
+                timeout=120.0,
+            )
+        except httpx.HTTPError as error:
+            logger.error("Gemini image request failed: %s", error)
+            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.") from error
+        if response.status_code != 200:
+            raise _fail("Gemini", response)
+        try:
+            for candidate in response.json().get("candidates", []):
+                for part in candidate.get("content", {}).get("parts", []):
+                    inline = part.get("inlineData") or part.get("inline_data")
+                    if inline and inline.get("data"):
+                        return base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or "image/png"
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ImageUnavailableError("The image service sent an answer we could not read. Please try again.") from error
+        raise ImageUnavailableError("The image service did not return a picture for this design. Please try again.")
+
+
+def get_image_provider() -> ImageProvider | None:
+    name = settings.image_provider.lower().strip()
+    if name == "openai" and settings.openai_api_key:
+        return OpenAIImageProvider(settings.openai_api_key, settings.image_model, settings.image_quality)
+    if name == "gemini" and settings.gemini_api_key:
+        return GeminiImageProvider(settings.gemini_api_key, settings.image_model)
+    return None
+
+
+def storage_prompt(crop_name: str, quantity_kg: int, design: dict, materials: list[str], power: str) -> str:
+    """Build the picture request from the app's own calculated design, not from free text typed by the user."""
+    dimensions = ", ".join(f"{key.replace('_', ' ')} {value}" for key, value in list(design["dimensions"].items())[:6])
+    parts = "; ".join(design["components"][:4])
+    built_with = ", ".join(materials[:6]) if materials else "mud brick, cement blocks, timber and corrugated metal"
+    energy = {"solar": " with a small solar panel on the roof", "grid": " with a mains power connection", "none": ""}.get(power, "")
+    return (
+        f"A realistic, clear architectural visualisation of a {design['title'].lower()} for storing "
+        f"{quantity_kg:,} kg of {crop_name.lower()} on a smallholder farm in Jigawa State, northern Nigeria: "
+        f"flat sandy Sahel landscape, a few neem trees, bright daylight. Size: {dimensions}. "
+        f"Main parts: {parts}. Built with {built_with}{energy}. "
+        "Show the whole structure from a three-quarter view so its shape, raised floor, roof, vents and doors are "
+        "easy to see. No people, no text, no labels, no logos, no watermark."
+    )[:1800]
+
+
+# ---------------------------------------------------------------- photos sent to the assistant
+
+MAX_CHAT_PHOTO_BYTES = 6 * 1024 * 1024
+
+
+def prepare_chat_photo(value: str) -> tuple[bytes, str]:
+    """Decode a photo from the chat, check it is really a picture, and return a small JPEG of it."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    payload = value.split(",", 1)[1] if value.startswith("data:") else value
+    try:
+        raw = base64.b64decode(payload, validate=False)
+    except ValueError as error:
+        raise ValueError("The photo could not be read. Please take it again.") from error
+    if not raw or len(raw) > MAX_CHAT_PHOTO_BYTES:
+        raise ValueError("That photo is too large. Take it again or choose a smaller one.")
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+    try:
+        picture = Image.open(io.BytesIO(raw))
+        picture.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+        raise ValueError("That file is not a photo we can read. Use a JPG or PNG picture.") from error
+    picture = ImageOps.exif_transpose(picture).convert("RGB")
+    picture.thumbnail((1280, 1280))
+    out = io.BytesIO()
+    picture.save(out, format="JPEG", quality=84, optimize=True)  # also drops EXIF and location data
+    return out.getvalue(), "image/jpeg"

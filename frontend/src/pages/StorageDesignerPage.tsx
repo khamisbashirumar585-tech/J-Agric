@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Plus, Printer, Warehouse, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import StorageDiagram from "../components/StorageDiagram";
+import StoragePicture from "../components/StoragePicture";
 import { Alert, SignInPrompt, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -154,6 +155,14 @@ export default function StorageDesignerPage() {
                 <article className="design-card" key={crop.key}>
                   <h2>{crop.name}: {design.title}</h2>
                   <StorageDiagram type={design.type} dims={design.dimensions} title={design.title} />
+                  <StoragePicture
+                    cropKey={crop.key}
+                    quantityKg={Number(items.find((item) => item.crop_key === crop.key)?.quantity_kg) || undefined}
+                    budget={budget}
+                    power={power}
+                    materials={materials}
+                    name={`${crop.name}: ${design.title}`}
+                  />
                   {ai.overview && <p>{ai.overview}</p>}
                   <div className="result-block">
                     <h3>Calculated sizes</h3>

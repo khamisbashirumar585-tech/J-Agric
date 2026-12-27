@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ShieldCheck,
   Activity,
   Bell,
   Bot,
@@ -33,6 +34,7 @@ import { ROLE_LABELS } from "../lib/types";
 import { useI18n } from "../lib/i18n";
 import { useMotion, useTheme } from "../lib/theme";
 import AgriBackdrop from "./AgriBackdrop";
+import Avatar from "./Avatar";
 import OfflineBanner from "./OfflineBanner";
 import { ErrorBoundary } from "./ui";
 
@@ -126,6 +128,7 @@ export default function PublicLayout() {
     const list: NavItem[] = [home];
     if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
     list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
+    if (isAdmin) list.push({ to: "/admin/verification", label: "Verification", icon: ShieldCheck });
     if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
     if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
     list.push({ to: "/notifications", label: "Notifications", icon: Bell });
@@ -204,7 +207,7 @@ export default function PublicLayout() {
                   {unreadBadge}
                 </NavLink>
                 <NavLink className="avatar-chip" to="/account" title={ROLE_LABELS[user.role]}>
-                  <span aria-hidden="true">{initial || <UserRound size={16} />}</span>
+                  {isFarmer ? <Avatar userId={user.id} name={user.full_name} size={26} /> : <span aria-hidden="true">{initial || <UserRound size={16} />}</span>}
                   <span>{user.full_name.split(" ")[0]}</span>
                 </NavLink>
                 <button type="button" className="nav-signout" onClick={handleSignOut}><LogOut size={16} aria-hidden="true" /> {t("Sign out")}</button>

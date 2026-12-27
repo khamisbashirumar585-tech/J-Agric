@@ -69,6 +69,8 @@ def build_rules() -> list[Rule]:
         Rule("register", settings.auth_rate_limit_per_minute, frozenset({"POST"}), "/auth/register"),
         # Public lookups: stop tracking numbers from being enumerated.
         Rule("track", settings.track_rate_limit_per_minute, frozenset({"GET"}), "/complaints/track/"),
+        # Photo checks run image analysis on the server.
+        Rule("photocheck", settings.ai_rate_limit_per_minute, frozenset({"POST"}), "/identity/photo-check"),
         # Each AI call costs money.
         Rule("ai", settings.ai_rate_limit_per_minute, frozenset({"POST"}), "/ai/"),
         Rule("ingest", settings.ingest_rate_limit_per_minute, frozenset({"POST"}), "/storage/ingest"),

@@ -157,6 +157,11 @@ export const api = {
   },
 };
 
+/** Fetch an authenticated file (such as a profile photo) as a Blob. */
+export async function fetchBlob(path: string): Promise<Blob> {
+  return (await send(path)).blob();
+}
+
 /** Download an authenticated file and hand it to the browser. */
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {
   const response = await send(path);

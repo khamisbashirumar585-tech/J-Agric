@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import IdentityCard from "../components/IdentityCard";
 import { Alert } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -47,6 +48,7 @@ export default function AccountPage() {
           <div><dt>Account type</dt><dd>{ROLE_LABELS[user.role]}</dd></div>
         </dl>
       </div>
+      {user.role === "farmer" && <IdentityCard />}
       <form className="table-card form-grid" onSubmit={submit}>
         <h2 className="full-width">Change password</h2>
         <label className="full-width">Current password

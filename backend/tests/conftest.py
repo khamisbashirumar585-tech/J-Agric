@@ -22,6 +22,8 @@ os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["TRACK_RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["AI_RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["AI_PROVIDER"] = "stub"
+os.environ["REQUIRE_FARMER_IDENTITY"] = "false"  # identity tests switch it on themselves
+os.environ["IMAGE_PROVIDER"] = "none"
 os.environ["BOOTSTRAP_ADMIN_PHONE"] = ""
 os.environ["BOOTSTRAP_ADMIN_PASSWORD"] = ""
 

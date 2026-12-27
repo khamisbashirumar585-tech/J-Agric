@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { ClipboardList, CloudSun, MessageSquareText, Package, Pencil, Plus, Sprout, Stethoscope, Store, TriangleAlert, Warehouse, Wheat } from "lucide-react";
+import Avatar from "../components/Avatar";
 import CaseExtras from "../components/CaseExtras";
 import ComplaintCase from "../components/ComplaintCase";
 import ProfileFields, { ProfileValues, profilePayload } from "../components/ProfileFields";
@@ -40,6 +41,7 @@ export default function FarmerDashboardPage() {
       throw caught;
     }
   }, []);
+  const identity = useLoad(() => api.get<{ status: string }>("/identity/me"), []);
   const complaints = useLoad(() => api.get<ComplaintRow[]>("/complaints/mine"), []);
   const applications = useLoad(() => api.get<Application[]>("/programmes/applications/mine"), []);
 
@@ -67,7 +69,10 @@ export default function FarmerDashboardPage() {
       <div className="dashboard-heading">
         <div>
           <p className="eyebrow">Farmer dashboard</p>
-          <h1>Welcome, {user?.full_name.split(" ")[0]}</h1>
+          <div className="welcome-row">
+            <Avatar userId={user?.id} name={user?.full_name ?? ""} size={52} />
+            <h1>Welcome, {user?.full_name.split(" ")[0]}</h1>
+          </div>
         </div>
         <div className="dashboard-actions">
           <Link className="button button-primary" to="/complaints/new"><Plus size={18} /> {t("Report a problem")}</Link>
@@ -86,6 +91,14 @@ export default function FarmerDashboardPage() {
         </div>
       )}
       <Alert kind="error">{profile.error}</Alert>
+
+      {identity.data && (identity.data.status === "missing" || identity.data.status === "rejected") && (
+        <div className="table-card identity-banner">
+          <h2>{identity.data.status === "rejected" ? t("Your NIN or photo needs attention") : t("Add your NIN and photo")}</h2>
+          <p>{t("Every farmer needs a NIN and a clear photo of their face on their profile.")}</p>
+          <Link className="button button-primary" to="/account#identity">{t("Add them now")}</Link>
+        </div>
+      )}
 
       {!me && !profile.error && (
         <div className="table-card">

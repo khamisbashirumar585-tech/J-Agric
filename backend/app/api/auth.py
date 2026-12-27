@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.core.audit import record_audit
 from app.core.database import get_db
+from app.api.identity import submit_identity, validated_nin, validated_photo
+from app.core.config import settings
 from app.core.phone import normalize_phone
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.entities import User, UserRole
@@ -22,6 +24,10 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
     phone: str = Field(min_length=7, max_length=20)
     password: str = Field(min_length=8, max_length=128)
+    # Required for new farmers (REQUIRE_FARMER_IDENTITY): the NIN, consent, and a clear photo of the face.
+    nin: str | None = Field(default=None, max_length=40)
+    nin_consent: bool = False
+    photo: str | None = Field(default=None, max_length=6_000_000)
 
     @field_validator("phone")
     @classmethod
@@ -85,6 +91,18 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
             detail="A user with this phone number already exists.",
         )
 
+    wants_identity = bool(request.nin or request.photo)
+    if settings.require_farmer_identity and not (request.nin and request.photo):
+        raise HTTPException(status_code=422, detail="Your NIN and a photo of your face are required to register.")
+    if wants_identity:
+        # Check everything before the account exists, so a bad photo never leaves a half-made account.
+        if not request.nin or not request.photo:
+            raise HTTPException(status_code=422, detail="Give both your NIN and your photo, or leave both out.")
+        if not request.nin_consent:
+            raise HTTPException(status_code=422, detail="Please tick the box to agree that we may keep your NIN and photo to check your identity.")
+        validated_nin(db, request.nin)
+        validated_photo(request.photo)
+
     user = User(
         full_name=request.full_name.strip(),
         phone=request.phone,
@@ -94,6 +112,8 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
     )
     db.add(user)
     db.flush()
+    if wants_identity:
+        submit_identity(db, user, nin_raw=request.nin, consent=request.nin_consent, photo_value=request.photo, request=http_request)
     record_audit(db, action="user.register", entity_type="user", actor_id=user.id, entity_id=user.id, request=http_request)
     db.commit()
     db.refresh(user)

@@ -2,6 +2,8 @@ import { FormEvent, useState } from "react";
 import { ArrowRight, Sprout } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import ProfileFields, { EMPTY_PROFILE, ProfileValues, profilePayload } from "../components/ProfileFields";
+import NinFields from "../components/NinFields";
+import PhotoPicker, { PhotoState } from "../components/PhotoPicker";
 import { Alert } from "../components/ui";
 import { ApiError, api, errorMessage } from "../lib/api";
 import { roleHome, useAuth } from "../lib/auth";
@@ -11,6 +13,10 @@ export default function FarmerRegistrationPage() {
   const { user, signIn, refresh } = useAuth();
   const [account, setAccount] = useState({ full_name: "", phone: "", password: "" });
   const [profile, setProfile] = useState<ProfileValues>(EMPTY_PROFILE);
+  const [nin, setNin] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoState, setPhotoState] = useState<PhotoState>("idle");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,10 +29,11 @@ export default function FarmerRegistrationPage() {
     try {
       if (!user) {
         try {
-          await api.post("/auth/register", account);
+          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo });
         } catch (caught) {
           // A previous attempt may have created the account but not the profile: carry on and sign in.
-          if (!(caught instanceof ApiError && caught.status === 409)) throw caught;
+          // Only "this phone number already exists" means a half-finished earlier attempt; a taken NIN is a real error.
+          if (!(caught instanceof ApiError && caught.status === 409 && /phone number/i.test(caught.message))) throw caught;
         }
         await signIn(account.phone, account.password);
       }
@@ -34,6 +41,15 @@ export default function FarmerRegistrationPage() {
         await api.post("/farmers/me", profilePayload(profile));
       } catch (caught) {
         if (!(caught instanceof ApiError && caught.status === 409)) throw caught;
+      }
+      if (user) {
+        // Already signed in (an older account): add the NIN and photo to it.
+        try {
+          const identity = await api.get<{ status: string }>("/identity/me");
+          if (identity.status === "missing") await api.post("/identity/me", { nin, nin_consent: consent, photo });
+        } catch (caught) {
+          if (!(caught instanceof ApiError && caught.status === 409)) throw caught;
+        }
       }
       await refresh();
       navigate("/dashboard", { replace: true });
@@ -89,11 +105,21 @@ export default function FarmerRegistrationPage() {
           )}
           {user && <Alert kind="info">Signed in as {user.full_name}. Complete your farm details below.</Alert>}
 
+          <fieldset>
+            <legend>Your identity</legend>
+            <div className="form-grid">
+              <NinFields nin={nin} consent={consent} onNin={setNin} onConsent={setConsent} />
+              <div className="full-width">
+                <PhotoPicker value={photo} onChange={(next, state) => { setPhoto(next); setPhotoState(state); }} />
+              </div>
+            </div>
+          </fieldset>
+
           <ProfileFields values={profile} onChange={setProfile} />
 
           <Alert kind="error">{error}</Alert>
 
-          <button className="button button-primary registration-submit" type="submit" disabled={loading || !profile.ward_id}>
+          <button className="button button-primary registration-submit" type="submit" disabled={loading || !profile.ward_id || nin.length !== 11 || !consent || !photo || photoState === "bad" || photoState === "checking"}>
             {loading ? "Creating profile..." : "Create farmer profile"}
             {!loading && <ArrowRight size={18} />}
           </button>

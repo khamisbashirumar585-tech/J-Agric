@@ -29,3 +29,12 @@ services:
         value: stub                  # change to "anthropic" once ANTHROPIC_API_KEY is set
       - key: ANTHROPIC_API_KEY
         sync: false                  # optional; leave empty while AI_PROVIDER=stub
+      - key: REQUIRE_FARMER_IDENTITY
+        value: "true"                # new farmers must give a NIN and a face photo
+      - key: IMAGE_PROVIDER
+        value: none                  # "openai" or "gemini" once a key below is set
+      - key: OPENAI_API_KEY
+        sync: false                  # optional; only for AI pictures of storage designs
+      - key: GEMINI_API_KEY
+        sync: false                  # optional; alternative to OpenAI for AI pictures
+

@@ -13,6 +13,7 @@ from app.models.entities import (
     Complaint,
     ComplaintStatus,
     ExtensionOfficer,
+    FarmerIdentity,
     FarmerProfile,
     LocalGovernmentArea,
     User,
@@ -237,9 +238,17 @@ def administration_farmers(
     ) or 0
     response.headers["X-Total-Count"] = str(total)
     rows = db.execute(base.order_by(FarmerProfile.created_at.desc()).limit(limit).offset(offset)).all()
+    identity_status = {
+        user_id: status
+        for user_id, status in db.execute(
+            select(FarmerIdentity.user_id, FarmerIdentity.status).where(FarmerIdentity.user_id.in_([user.id for _p, user, _l, _w in rows]))
+        ).all()
+    }
     return [
         {
             "id": str(profile.id),
+            "user_id": str(user.id),
+            "identity_status": identity_status.get(user.id, "missing"),
             "farmer_number": profile.farmer_number,
             "full_name": user.full_name,
             "phone": user.phone,

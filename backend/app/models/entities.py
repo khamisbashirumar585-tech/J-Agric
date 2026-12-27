@@ -406,3 +406,42 @@ class InputRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     decision_note: Mapped[str | None] = mapped_column(Text)
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FarmerIdentity(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A farmer's NIN (encrypted) and face-checked photo, kept apart from the ordinary profile.
+
+    status: "pending" (waiting for staff or a verification provider), "verified" or "rejected".
+    """
+
+    __tablename__ = "farmer_identities"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    nin_encrypted: Mapped[str] = mapped_column(Text)
+    nin_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # one NIN, one account
+    nin_last4: Mapped[str] = mapped_column(String(4))
+    consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    photo_content_type: Mapped[str] = mapped_column(String(40), default="image/jpeg")
+    face_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    verification_method: Mapped[str | None] = mapped_column(String(40))
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(Text)
+
+
+class GeneratedImage(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """An AI-generated picture, stored in the database so it survives redeploys and is not paid for twice."""
+
+    __tablename__ = "generated_images"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    prompt_hash: Mapped[str] = mapped_column(String(64))
+    prompt: Mapped[str] = mapped_column(Text)
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    content_type: Mapped[str] = mapped_column(String(40), default="image/png")
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(80))
+
+    __table_args__ = (Index("ix_generated_images_user_prompt", "user_id", "prompt_hash", unique=True),)

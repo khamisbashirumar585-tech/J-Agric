@@ -45,10 +45,25 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5-5"
     ai_daily_message_limit: int = 50
     ai_daily_tool_limit: int = 20  # crop doctor, storage designer and advice, per user per day
+    ai_daily_image_limit: int = 5  # AI-generated storage pictures, per user per day
     ingest_rate_limit_per_minute: int = 120
     outbreak_min_farmers: int = 3  # distinct farmers reporting the same problem in one LGA within 14 days
     outbreak_window_days: int = 14
     weather_cache_minutes: int = 180
+
+    # AI-generated pictures (storage designs). "none" turns the feature off with an honest message.
+    # Providers: "openai" (OPENAI_API_KEY) or "gemini" (GEMINI_API_KEY). Never put keys in the website code.
+    image_provider: str = "none"
+    openai_api_key: str = ""
+    gemini_api_key: str = ""
+    image_model: str = ""  # empty = the provider's default (gpt-image-1 / gemini-2.5-flash-image)
+    image_quality: str = "medium"  # OpenAI only: low | medium | high
+
+    # Farmer identity (NIN + face-checked photo)
+    require_farmer_identity: bool = True  # new farmers must give a NIN and a clear face photo
+    nin_verifier: str = "manual"  # "manual" = staff review; see app/core/identity.py to plug in a provider
+    # Key that locks stored NINs. Leave empty to derive one from SECRET_KEY (then keep SECRET_KEY stable).
+    data_encryption_key: str = ""
 
     # Complaint attachments
     max_attachment_bytes: int = 5 * 1024 * 1024

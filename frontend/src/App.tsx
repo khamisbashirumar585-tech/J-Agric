@@ -11,6 +11,7 @@ import { I18nProvider } from "./lib/i18n";
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
+const VerificationPage = lazy(() => import("./pages/VerificationPage"));
 const FarmerRegistrationPage = lazy(() => import("./pages/FarmerRegistrationPage"));
 const FarmerDashboardPage = lazy(() => import("./pages/FarmerDashboardPage"));
 const ComplaintPage = lazy(() => import("./pages/ComplaintPage"));
@@ -79,6 +80,7 @@ export default function App() {
               <Route path="/officer" element={<RequireRole roles={["extension_officer"]}><OfficerPortalPage /></RequireRole>} />
               <Route path="/lga" element={<RequireRole roles={["lga_admin"]}><AdministrationPage mode="lga" /></RequireRole>} />
               <Route path="/state" element={<RequireRole roles={["state_admin", "super_admin"]}><AdministrationPage mode="state" /></RequireRole>} />
+              <Route path="/admin/verification" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><VerificationPage /></RequireRole>} />
               <Route path="/admin/staff" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><StaffPage /></RequireRole>} />
               <Route path="/admin/programmes" element={<RequireRole roles={["state_admin", "super_admin"]}><ProgrammeAdminPage /></RequireRole>} />
               <Route path="*" element={<NotFound />} />

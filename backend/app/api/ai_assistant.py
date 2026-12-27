@@ -11,6 +11,7 @@ from app.api.dependencies import get_current_user
 from app.core.ai import AIUnavailableError, get_ai_provider
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.images import prepare_chat_photo
 from app.models.entities import ChatbotConversation, ChatbotMessage, User
 
 
@@ -21,6 +22,8 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=2, max_length=4000)
     language: str = Field(default="en", pattern="^(en|ha)$")
     conversation_id: UUID | None = None
+    # A photo taken in the chat (a "data:image/jpeg;base64,..." string). The browser shrinks it first.
+    image: str | None = Field(default=None, max_length=8_000_000)
 
 
 class MessageResponse(BaseModel):
@@ -48,6 +51,13 @@ def chat(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ChatResponse:
+    photo = None
+    if request.image:
+        try:
+            photo = prepare_chat_photo(request.image)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error))
+
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     used_today = db.scalar(
         select(func.count(ChatbotMessage.id))
@@ -95,7 +105,7 @@ def chat(
     db.add(ChatbotMessage(
         conversation_id=conversation.id,
         role="user",
-        content=request.message.strip(),
+        content=request.message.strip() + ("\n[Photo attached]" if photo else ""),
         provider=None,
     ))
     db.flush()
@@ -103,7 +113,10 @@ def chat(
     provider = get_ai_provider()
     provider_name = provider.name
     try:
-        reply = provider.reply(request.message.strip(), history, request.language)
+        if photo is not None:
+            reply = provider.reply(request.message.strip(), history, request.language, image=photo)
+        else:
+            reply = provider.reply(request.message.strip(), history, request.language)
     except AIUnavailableError as error:
         db.rollback()
         raise HTTPException(status_code=503, detail=str(error))

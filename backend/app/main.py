@@ -7,10 +7,12 @@ from sqlalchemy import text
 
 from app.api.administration import router as administration_router
 from app.api.ai_assistant import router as ai_assistant_router
+from app.api.ai_images import router as ai_images_router
 from app.api.ai_tools import router as ai_tools_router
 from app.api.auth import router as auth_router
 from app.api.complaints import router as complaints_router
 from app.api.farmer_profiles import router as farmer_profiles_router
+from app.api.identity import router as identity_router
 from app.api.locations import router as locations_router
 from app.api.notifications import router as notifications_router
 from app.api.officer_portal import router as officer_portal_router
@@ -102,10 +104,12 @@ if WEB_DIR is not None:
 for router in (
     auth_router,
     farmer_profiles_router,
+    identity_router,
     locations_router,
     complaints_router,
     ai_assistant_router,
     ai_tools_router,
+    ai_images_router,
     storage_router,
     farm_router,
     markets_router,

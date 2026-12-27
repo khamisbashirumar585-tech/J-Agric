@@ -44,6 +44,21 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
 
 **Staff sign-in:** government staff (LGA and state administrators, extension officers, the super administrator) sign in at `/admin/login`. Farmer accounts are turned away there, and signed-out visits to staff pages are sent to it.
 
+## Identity, voice, camera and AI pictures
+
+**Farmer identity (NIN and photo).** New farmers give their 11-digit NIN and a clear photo of their face when they register (`REQUIRE_FARMER_IDENTITY=true`). Existing farmers see a banner and add them under **Account**.
+- The photo check confirms there is exactly one clear, front-facing human face (OpenCV YuNet, bundled in `backend/app/data/models`). It tells the farmer what to fix, then stores a small square crop as the profile picture. It does **not** identify anyone, and a photo of a photo can pass it.
+- The NIN is stored encrypted (Fernet) and as a keyed hash, so one NIN cannot be used on two accounts. Staff see it masked; a full NIN is shown only on the review screen, and every reveal is written to the audit log.
+- **Checking a NIN against the national database needs a licensed provider** (for example Dojah, Smile ID, Youverify or Prembly) with its own paid key. This build does not pretend to do that: each submission waits as "pending" and LGA or state staff open **Verification** (`/admin/verification`) to mark it verified or send it back with a reason. To add a provider later, write an adapter in `backend/app/core/identity.py` (`NinVerifier`) and set `NIN_VERIFIER`.
+- Keep `SECRET_KEY` stable (or set `DATA_ENCRYPTION_KEY`). If it changes, stored NINs cannot be opened.
+- NINs are personal data under the Nigeria Data Protection Act 2023. Registration asks for consent; get legal advice on retention and who may see them before wide release.
+
+**Voice in the AI assistant.** The microphone button turns speech into text and "voice mode" reads answers aloud, using the phone's own speech engines (nothing extra to pay for). It works best in Chrome on Android. iPhones and some browsers have no voice typing in web pages (the keyboard's microphone key still works), and most phones have no Hausa voice installed, so Hausa answers may not be read aloud.
+
+**Photos in the AI assistant.** The camera button sends a photo with the question. It is shrunk on the phone first, checked on the server, and passed to Claude when `AI_PROVIDER=anthropic`. In demo mode the assistant says honestly that it cannot look at photos.
+
+**AI pictures of storage designs.** "Make a picture with AI" on a storage design asks an image service for a realistic picture. Set `IMAGE_PROVIDER` to `openai` (with `OPENAI_API_KEY`) or `gemini` (with `GEMINI_API_KEY`). Claude itself does not make images, so this needs one of those keys; without it the button says pictures are not switched on. Pictures are saved, so the same design is never paid for twice, and each farmer has a daily limit (`AI_DAILY_IMAGE_LIMIT`). The provider calls are written to each service's published API but have only been tested against simulated responses, so test with your own key before relying on them.
+
 ## Roles
 
 | Role | Can do |
