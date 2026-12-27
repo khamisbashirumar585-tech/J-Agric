@@ -16,7 +16,7 @@ Jigawa Agriculture Citizen AI Agent: farmers register, report agricultural probl
 | **Storage monitor** (`/storage`) | Register stores (silo, room, bags, cooler). Enter temperature, humidity and crop moisture by hand, or connect a low-cost sensor that posts readings by itself. Readings are judged against safe ranges for 12 crops, with colour status, a chart, in-app alerts and AI advice. |
 | **Storage designer** (`/storage/design`) | Pick crops and quantities, budget, power and materials. The app calculates the storage type and sizes (from each crop's bulk density, with 20% spare space) and draws it; the AI adds advice for your materials and local risks. One tap turns a design into a monitored store. |
 
-The safe ranges and design rules are typical post-harvest guidance, not official Jigawa figures; the app says so and tells farmers to confirm with an extension officer. Without `ANTHROPIC_API_KEY` the tools run in clearly labelled demo mode (the app's own calculations and rule-based text, no photo analysis). Each user can use the AI tools `AI_DAILY_TOOL_LIMIT` times a day (default 20).
+The safe ranges and design rules are typical post-harvest guidance, not official Jigawa figures; the app says so and tells farmers to confirm with an extension officer. Without an AI key (`GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) the tools run in clearly labelled demo mode (the app's own calculations and rule-based text, no photo analysis). Each user can use the AI tools `AI_DAILY_TOOL_LIMIT` times a day (default 20).
 
 ### Connecting a sensor
 Open a store → **Connect a sensor** to get a key (shown once). Any device that can send an HTTP request, such as an ESP32 with a DHT22 or SHT31 sensor or a GSM data logger, sends `POST /api/storage/ingest` (or `/storage/ingest` if the API is hosted separately) with the header `X-Device-Key: <key>` and a JSON body such as `{"temperature_c": 25.4, "humidity_pct": 48}`. Every 10 to 30 minutes is plenty. Removing the store, or creating a new key, stops the old key.
@@ -55,7 +55,7 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
 
 **Voice in the AI assistant.** The microphone button turns speech into text and "voice mode" reads answers aloud, using the phone's own speech engines (nothing extra to pay for). It works best in Chrome on Android. iPhones and some browsers have no voice typing in web pages (the keyboard's microphone key still works), and most phones have no Hausa voice installed, so Hausa answers may not be read aloud.
 
-**Photos in the AI assistant.** The camera button sends a photo with the question. It is shrunk on the phone first, checked on the server, and passed to Claude when `AI_PROVIDER=anthropic`. In demo mode the assistant says honestly that it cannot look at photos.
+**Photos in the AI assistant.** The camera button sends a photo with the question. It is shrunk on the phone first, checked on the server, and passed to Gemini or Claude when `AI_PROVIDER` is `gemini` or `anthropic`. In demo mode the assistant says honestly that it cannot look at photos.
 
 **AI pictures of storage designs.** "Make a picture with AI" on a storage design asks an image service for a realistic picture. Set `IMAGE_PROVIDER` to `openai` (with `OPENAI_API_KEY`) or `gemini` (with `GEMINI_API_KEY`). Claude itself does not make images, so this needs one of those keys; without it the button says pictures are not switched on. Pictures are saved, so the same design is never paid for twice, and each farmer has a daily limit (`AI_DAILY_IMAGE_LIMIT`). The provider calls are written to each service's published API but have only been tested against simulated responses, so test with your own key before relying on them.
 
@@ -123,7 +123,11 @@ Add the environment variable `VITE_API_URL` = the API address (no trailing slash
 4. Under **Manage programmes**, publish the real programmes. No programme data is pre-loaded, so nothing in the app is invented.
 
 ### 6. Turn on the real AI assistant (optional)
-Create an API key in the Anthropic Console, then on Render set `ANTHROPIC_API_KEY` and `AI_PROVIDER=anthropic`. The key lives only on the server. Until you do this the assistant shows a "Demo mode" banner and gives simple built-in answers. `AI_DAILY_MESSAGE_LIMIT` (default 50 per user per day) controls cost.
+**Gemini:** create an API key in Google AI Studio, then on Render set `GEMINI_API_KEY` and `AI_PROVIDER=gemini`. `GEMINI_MODEL` (default `gemini-3.6-flash`) names the model; if that name is not open to your key the app tries `GEMINI_FALLBACK_MODEL` (default `gemini-2.5-flash`) once. The same key can also make storage pictures (`IMAGE_PROVIDER=gemini`). Gemini drives the chat, photo questions and every AI tool (crop doctor, storage designer, farm and weather advice). The Gemini calls follow Google's published REST API and are tested only against simulated replies, so try it with your own key.
+
+**Claude:** create an API key in the Anthropic Console, then set `ANTHROPIC_API_KEY` and `AI_PROVIDER=anthropic`.
+
+Either way the key lives only on the server. Until you do this the assistant shows a "Demo mode" banner and gives simple built-in answers. `AI_DAILY_MESSAGE_LIMIT` (default 50 per user per day) controls cost.
 
 ### Things to know
 - **Render's free plan sleeps** after about 15 minutes without traffic, so the first request can take up to a minute. Upgrade the API to a paid instance (Starter) for an always-on service before launching publicly.

@@ -56,8 +56,13 @@ def validate_production_settings() -> None:
         problems.append("DATABASE_URL must point to PostgreSQL in production, not SQLite.")
     if "change-this-password" in settings.database_url:
         problems.append("DATABASE_URL still contains the example password.")
-    if settings.ai_provider.lower() == "anthropic" and not settings.anthropic_api_key:
+    ai_provider = settings.ai_provider.lower().strip()
+    if ai_provider not in {"stub", "anthropic", "gemini"}:
+        problems.append("AI_PROVIDER must be stub, anthropic or gemini.")
+    if ai_provider == "anthropic" and not settings.anthropic_api_key:
         problems.append("AI_PROVIDER=anthropic requires ANTHROPIC_API_KEY.")
+    if ai_provider == "gemini" and not settings.gemini_api_key:
+        problems.append("AI_PROVIDER=gemini requires GEMINI_API_KEY.")
     if problems:
         raise RuntimeError("Unsafe production configuration:\n- " + "\n- ".join(problems))
 

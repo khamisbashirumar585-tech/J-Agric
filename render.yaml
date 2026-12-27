@@ -26,9 +26,11 @@ services:
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false                  # at least 10 characters; delete this variable after first sign-in
       - key: AI_PROVIDER
-        value: stub                  # change to "anthropic" once ANTHROPIC_API_KEY is set
+        value: stub                  # "gemini" once GEMINI_API_KEY is set, or "anthropic" once ANTHROPIC_API_KEY is set
       - key: ANTHROPIC_API_KEY
-        sync: false                  # optional; leave empty while AI_PROVIDER=stub
+        sync: false                  # optional; only for AI_PROVIDER=anthropic
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash      # change if Google renames or retires it
       - key: REQUIRE_FARMER_IDENTITY
         value: "true"                # new farmers must give a NIN and a face photo
       - key: IMAGE_PROVIDER
@@ -36,5 +38,5 @@ services:
       - key: OPENAI_API_KEY
         sync: false                  # optional; only for AI pictures of storage designs
       - key: GEMINI_API_KEY
-        sync: false                  # optional; alternative to OpenAI for AI pictures
+        sync: false                  # optional; Gemini chat (AI_PROVIDER=gemini) and/or AI pictures (IMAGE_PROVIDER=gemini)
 

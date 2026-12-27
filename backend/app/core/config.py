@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     ai_provider: str = "stub"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
+    # AI_PROVIDER=gemini uses GEMINI_API_KEY (the same key can also make pictures, see IMAGE_PROVIDER below).
+    gemini_model: str = "gemini-3.6-flash"
+    gemini_fallback_model: str = "gemini-2.5-flash"  # tried once if the main model is not open to this key
     ai_daily_message_limit: int = 50
     ai_daily_tool_limit: int = 20  # crop doctor, storage designer and advice, per user per day
     ai_daily_image_limit: int = 5  # AI-generated storage pictures, per user per day

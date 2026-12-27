@@ -1,0 +1,242 @@
+import base64
+import uuid
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core import ai
+from app.core.ai import AIUnavailableError, GeminiProvider, get_ai_provider
+from app.core.config import settings
+from app.core.database import SessionLocal, engine
+from app.core.security import create_access_token
+from app.main import app
+from app.models import Base
+from app.models.entities import User, UserRole
+
+Base.metadata.create_all(bind=engine)
+client = TestClient(app)
+
+
+def answer(text: str, **extra) -> dict:
+    return {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP", **extra}]}
+
+
+class FakeGemini:
+    """Stands in for httpx.post. Records every call and answers from a queue of (status, json) pairs."""
+
+    def __init__(self, *replies: tuple[int, dict]) -> None:
+        self.replies = list(replies) or [(200, answer("Plant early."))]
+        self.calls: list[dict] = []
+
+    def __call__(self, url, headers=None, json=None, timeout=None):
+        self.calls.append({"url": url, "headers": headers, "json": json})
+        status, body = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(ai.time, "sleep", lambda _seconds: None)
+
+
+def provider(fake: FakeGemini, monkeypatch, **kwargs) -> GeminiProvider:
+    monkeypatch.setattr(ai.httpx, "post", fake)
+    return GeminiProvider("test-key", kwargs.get("model", "gemini-test"), kwargs.get("fallback", ""))
+
+
+def test_reply_sends_key_in_header_system_prompt_and_alternating_roles(monkeypatch) -> None:
+    fake = FakeGemini()
+    gemini = provider(fake, monkeypatch)
+    history = [
+        {"role": "assistant", "content": "Welcome"},          # leading assistant turn is dropped
+        {"role": "user", "content": "What is millet?"},
+        {"role": "assistant", "content": "A grain."},
+        {"role": "user", "content": "When to plant?"},       # two user turns in a row are merged
+    ]
+    text = gemini.reply("And in Hausa areas?", history, "en")
+    assert text == "Plant early."
+
+    call = fake.calls[0]
+    assert call["url"].endswith("/models/gemini-test:generateContent")
+    assert call["headers"] == {"x-goog-api-key": "test-key"}
+    assert "test-key" not in call["url"]
+    body = call["json"]
+    assert "J-AGRIC AI" in body["systemInstruction"]["parts"][0]["text"]
+    assert "Reply in English" in body["systemInstruction"]["parts"][0]["text"]
+    roles = [turn["role"] for turn in body["contents"]]
+    assert roles == ["user", "model", "user"]
+    assert "When to plant?" in body["contents"][2]["parts"][0]["text"]
+    assert "And in Hausa areas?" in body["contents"][2]["parts"][0]["text"]
+    assert body["generationConfig"]["maxOutputTokens"] >= 2048
+
+
+def test_reply_in_hausa_and_photo_is_sent_as_inline_data(monkeypatch) -> None:
+    fake = FakeGemini()
+    gemini = provider(fake, monkeypatch)
+    gemini.reply("Menene wannan?", [], "ha", image=(b"\xff\xd8jpegbytes", "image/jpeg"))
+    body = fake.calls[0]["json"]
+    system = body["systemInstruction"]["parts"][0]["text"]
+    assert "Reply in Hausa" in system and "attached a photo" in system
+    parts = body["contents"][-1]["parts"]
+    assert parts[0]["inlineData"]["mimeType"] == "image/jpeg"
+    assert base64.b64decode(parts[0]["inlineData"]["data"]) == b"\xff\xd8jpegbytes"
+    assert parts[1]["text"] == "Menene wannan?"
+
+
+def test_thought_parts_are_not_shown_to_farmers(monkeypatch) -> None:
+    reply = {"candidates": [{"content": {"parts": [{"text": "private reasoning", "thought": True}, {"text": "Water in the evening."}]}}]}
+    gemini = provider(FakeGemini((200, reply)), monkeypatch)
+    assert gemini.reply("Irrigation?", [], "en") == "Water in the evening."
+
+
+def test_generate_returns_text_with_room_for_thinking(monkeypatch) -> None:
+    fake = FakeGemini((200, answer('{"ok": true}')))
+    gemini = provider(fake, monkeypatch)
+    assert gemini.generate("system text", "prompt text", image=(b"img", "image/png"), max_tokens=1600) == '{"ok": true}'
+    body = fake.calls[0]["json"]
+    assert body["systemInstruction"]["parts"][0]["text"] == "system text"
+    assert body["generationConfig"]["maxOutputTokens"] >= 3000
+    assert body["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "image/png"
+
+
+def test_missing_key_and_blocked_or_empty_answers_are_clear_errors(monkeypatch) -> None:
+    with pytest.raises(AIUnavailableError, match="not configured"):
+        GeminiProvider("", "gemini-test").reply("hi", [], "en")
+
+    blocked = provider(FakeGemini((200, {"promptFeedback": {"blockReason": "SAFETY"}})), monkeypatch)
+    with pytest.raises(AIUnavailableError, match="different words"):
+        blocked.reply("hi", [], "en")
+
+    ran_out = provider(FakeGemini((200, {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}]})), monkeypatch)
+    with pytest.raises(AIUnavailableError, match="did not return an answer"):
+        ran_out.reply("hi", [], "en")
+
+
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (403, {"error": {"message": "denied"}}, "not set up correctly"),
+        (400, {"error": {"message": "API key not valid. Please pass a valid API key."}}, "not set up correctly"),
+        (429, {"error": {"message": "quota"}}, "busy"),
+        (404, {"error": {"message": "model not found"}}, "model is not available"),
+    ],
+)
+def test_http_errors_become_safe_messages(monkeypatch, status, body, expected) -> None:
+    gemini = provider(FakeGemini((status, body)), monkeypatch)
+    with pytest.raises(AIUnavailableError, match=expected) as caught:
+        gemini.reply("hi", [], "en")
+    assert "test-key" not in str(caught.value)
+
+
+def test_unknown_model_falls_back_once(monkeypatch) -> None:
+    fake = FakeGemini((404, {"error": {"message": "not found"}}), (200, answer("From the fallback.")))
+    gemini = provider(fake, monkeypatch, model="gemini-new", fallback="gemini-old")
+    assert gemini.reply("hi", [], "en") == "From the fallback."
+    assert [call["url"].split("/models/")[1].split(":")[0] for call in fake.calls] == ["gemini-new", "gemini-old"]
+
+
+def test_server_error_is_retried_once(monkeypatch) -> None:
+    fake = FakeGemini((503, {"error": {"message": "overloaded"}}), (200, answer("Second try worked.")))
+    gemini = provider(fake, monkeypatch)
+    assert gemini.reply("hi", [], "en") == "Second try worked."
+    assert len(fake.calls) == 2
+
+
+def test_network_failure_is_a_safe_message(monkeypatch) -> None:
+    def boom(*_args, **_kwargs):
+        raise httpx.ConnectTimeout("slow")
+
+    monkeypatch.setattr(ai.httpx, "post", boom)
+    with pytest.raises(AIUnavailableError, match="did not answer"):
+        GeminiProvider("test-key", "gemini-test").reply("hi", [], "en")
+
+
+def test_provider_choice_comes_from_settings(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ai_provider", " Gemini ")
+    monkeypatch.setattr(settings, "gemini_api_key", "k")
+    chosen = get_ai_provider()
+    assert isinstance(chosen, GeminiProvider) and chosen.name == "gemini"
+    monkeypatch.setattr(settings, "ai_provider", "stub")
+    assert get_ai_provider().name == "stub"
+
+
+def test_chat_endpoint_uses_gemini_and_is_not_demo_mode(monkeypatch) -> None:
+    fake = FakeGemini((200, answer("Dry the maize to 13 percent moisture before storing.")))
+    monkeypatch.setattr(ai.httpx, "post", fake)
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+
+    db = SessionLocal()
+    user = User(id=uuid.uuid4(), full_name="Gemini Farmer", phone=f"+23478{uuid.uuid4().int % 100000000:08d}", password_hash="unused", role=UserRole.FARMER)
+    db.add(user)
+    db.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(user.id, 'farmer')}"}
+    db.close()
+
+    assert client.get("/ai/status").json() == {"provider": "gemini", "demo_mode": False}
+    sent = client.post("/ai/chat", headers=headers, json={"message": "How do I store maize?", "language": "en"})
+    assert sent.status_code == 200
+    data = sent.json()
+    assert data["provider"] == "gemini"
+    assert "13 percent" in data["reply"]
+
+    follow = client.post("/ai/chat", headers=headers, json={"message": "And groundnut?", "language": "en", "conversation_id": data["conversation_id"]})
+    assert follow.status_code == 200
+    # The second request carried the first exchange as history, with Gemini's role names.
+    roles = [turn["role"] for turn in fake.calls[-1]["json"]["contents"]]
+    assert roles == ["user", "model", "user"]
+
+
+def test_gemini_failure_gives_503_not_a_crash(monkeypatch) -> None:
+    monkeypatch.setattr(ai.httpx, "post", FakeGemini((429, {"error": {"message": "quota"}})))
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    db = SessionLocal()
+    user = User(id=uuid.uuid4(), full_name="Busy Farmer", phone=f"+23479{uuid.uuid4().int % 100000000:08d}", password_hash="unused", role=UserRole.FARMER)
+    db.add(user)
+    db.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(user.id, 'farmer')}"}
+    db.close()
+    response = client.post("/ai/chat", headers=headers, json={"message": "hello", "language": "en"})
+    assert response.status_code == 503
+    assert "busy" in response.json()["detail"]
+
+
+def test_crop_doctor_runs_on_gemini_with_the_photo(monkeypatch) -> None:
+    import io
+    import json
+
+    from PIL import Image
+
+    png = io.BytesIO()
+    Image.new("RGB", (64, 64), (40, 130, 60)).save(png, format="PNG")
+    verdict = {
+        "summary": "Likely caterpillars.",
+        "possible_causes": [{"name": "Fall armyworm", "likelihood": "high", "why": "holes", "what_to_check": "funnel"}],
+        "immediate_actions": ["Hand-pick"], "prevention": [], "avoid": [], "see_officer_if": ["Spreading"], "photo_note": "clear",
+    }
+    # Gemini often wraps JSON in a code fence; the app must still read it.
+    fake = FakeGemini((200, answer("```json\n" + json.dumps(verdict) + "\n```")))
+    monkeypatch.setattr(ai.httpx, "post", fake)
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+
+    db = SessionLocal()
+    user = User(id=uuid.uuid4(), full_name="Doctor Farmer", phone=f"+23476{uuid.uuid4().int % 100000000:08d}", password_hash="unused", role=UserRole.FARMER)
+    db.add(user)
+    db.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(user.id, 'farmer')}"}
+    db.close()
+
+    response = client.post(
+        "/ai/crop-doctor",
+        data={"crop": "Maize", "symptoms": "Ragged holes in young leaves and sawdust droppings", "language": "en"},
+        files={"image": ("leaf.png", png.getvalue(), "image/png")},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["demo_mode"] is False and body["provider"] == "gemini"
+    assert body["possible_causes"][0]["name"] == "Fall armyworm"
+    assert fake.calls[0]["json"]["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "image/png"

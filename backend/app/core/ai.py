@@ -1,7 +1,10 @@
 import base64
 import json
 import logging
+import time
 from abc import ABC, abstractmethod
+
+import httpx
 
 from app.core.config import settings
 
@@ -205,6 +208,133 @@ class AnthropicProvider(AIProvider):
         return text
 
 
+class GeminiProvider(AIProvider):
+    """Google Gemini over its public REST API. Used for chat, photo questions and every AI tool."""
+
+    name = "gemini"
+    endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    CHAT_SUFFIX = "\n\nKeep answers short enough to read comfortably on a phone: plain sentences, short steps, no tables."
+
+    def __init__(self, api_key: str, model: str, fallback_model: str = "") -> None:
+        self.api_key = api_key
+        self.model = model.strip() or "gemini-3.6-flash"
+        self.fallback_model = fallback_model.strip()
+
+    # -- request plumbing -------------------------------------------------------------------------
+
+    def _post(self, model: str, body: dict, timeout: float) -> httpx.Response:
+        last_error: httpx.HTTPError | None = None
+        for attempt in range(2):
+            try:
+                response = httpx.post(
+                    self.endpoint.format(model=model),
+                    headers={"x-goog-api-key": self.api_key},
+                    json=body,
+                    timeout=timeout,
+                )
+            except httpx.HTTPError as error:
+                last_error = error
+                logger.error("Gemini request failed: %s", error.__class__.__name__)
+            else:
+                if response.status_code in (500, 503) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                return response
+            if attempt == 0:
+                time.sleep(1.5)
+        raise AIUnavailableError("The AI assistant did not answer. Please try again in a moment.") from last_error
+
+    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float) -> str:
+        if not self.api_key:
+            raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": contents,
+            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.6},
+        }
+        models = [self.model]
+        if self.fallback_model and self.fallback_model != self.model:
+            models.append(self.fallback_model)
+
+        response = None
+        for index, model in enumerate(models):
+            response = self._post(model, body, timeout)
+            # 404 means this key cannot use that model name (renamed, retired or not open to the account).
+            if response.status_code == 404 and index + 1 < len(models):
+                logger.warning("Gemini model %s is not available; trying %s", model, models[index + 1])
+                continue
+            break
+        assert response is not None
+
+        if response.status_code != 200:
+            logger.error("Gemini request failed: HTTP %s %s", response.status_code, response.text[:300])
+            if response.status_code in (401, 403) or (response.status_code == 400 and "API key" in response.text):
+                raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.")
+            if response.status_code == 404:
+                raise AIUnavailableError("The AI model is not available. Please tell the site owner.")
+            if response.status_code == 429:
+                raise AIUnavailableError("The AI assistant is busy right now. Please try again in a few minutes.")
+            raise AIUnavailableError("The AI assistant is busy right now. Please try again in a moment.")
+
+        try:
+            data = response.json()
+            if (data.get("promptFeedback") or {}).get("blockReason"):
+                raise AIUnavailableError("The AI could not answer that. Please ask in different words.")
+            text = ""
+            for candidate in data.get("candidates") or []:
+                parts = (candidate.get("content") or {}).get("parts") or []
+                # Skip the model's private "thought" parts; only the written answer is for the farmer.
+                text = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
+                if text:
+                    break
+        except (ValueError, AttributeError, TypeError) as error:
+            raise AIUnavailableError("The AI sent an answer we could not read. Please try again.") from error
+        if not text:
+            raise AIUnavailableError("The AI assistant did not return an answer. Please rephrase your question.")
+        return text
+
+    # -- AIProvider -------------------------------------------------------------------------------
+
+    def reply(self, message: str, history: list[dict[str, str]], language: str, image: tuple[bytes, str] | None = None) -> str:
+        # Gemini calls the assistant "model". Roles must alternate and start with the user.
+        turns: list[dict] = []
+        for item in [*history[-12:], {"role": "user", "content": message}]:
+            if item["role"] not in {"user", "assistant"}:
+                continue
+            role = "user" if item["role"] == "user" else "model"
+            if turns and turns[-1]["role"] == role:
+                turns[-1]["parts"][-1]["text"] += "\n\n" + item["content"]
+            else:
+                turns.append({"role": role, "parts": [{"text": item["content"]}]})
+        while turns and turns[0]["role"] != "user":
+            turns.pop(0)
+        if image is not None and turns:
+            data, media_type = image
+            turns[-1]["parts"].insert(0, {"inlineData": {"mimeType": media_type, "data": base64.b64encode(data).decode()}})
+
+        system = (
+            f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}."
+            + self.CHAT_SUFFIX
+            + (PHOTO_RULES if image is not None else "")
+        )
+        return self._complete(system, turns, max_tokens=2048, timeout=45.0)
+
+    def generate(
+        self,
+        system: str,
+        prompt: str,
+        image: tuple[bytes, str] | None = None,
+        max_tokens: int = 1600,
+    ) -> str | None:
+        parts: list[dict] = []
+        if image is not None:
+            data, media_type = image
+            parts.append({"inlineData": {"mimeType": media_type, "data": base64.b64encode(data).decode()}})
+        parts.append({"text": prompt})
+        # Gemini counts its thinking tokens against the limit, so leave room for them.
+        return self._complete(system, [{"role": "user", "parts": parts}], max_tokens=min(max(max_tokens * 2, 3000), 8192), timeout=60.0)
+
+
 def parse_json_object(text: str) -> dict:
     """Pull a JSON object out of a model answer (tolerates code fences or a short preamble)."""
     start, end = text.find("{"), text.rfind("}")
@@ -220,6 +350,9 @@ def parse_json_object(text: str) -> dict:
 
 
 def get_ai_provider() -> AIProvider:
-    if settings.ai_provider.lower() == "anthropic":
+    provider = settings.ai_provider.lower().strip()
+    if provider == "anthropic":
         return AnthropicProvider(settings.anthropic_api_key, settings.anthropic_model)
+    if provider == "gemini":
+        return GeminiProvider(settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_model)
     return StubAgriculturalProvider()
