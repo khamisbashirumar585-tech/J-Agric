@@ -293,7 +293,7 @@ export default function PublicLayout() {
               </div>
               <div>
                 <h2>Government staff</h2>
-                <Link to="/login">Staff sign in</Link>
+                <Link to="/admin/login">Staff sign in</Link>
               </div>
             </div>
             <div className="footer-bottom">

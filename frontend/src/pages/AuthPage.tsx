@@ -42,7 +42,7 @@ export default function AuthPage() {
 
         <div className="auth-heading">
           <h1>Sign in to your account</h1>
-          <p>Farmers, extension officers and administrators sign in here with a phone number and password.</p>
+          <p>Farmers sign in here with a phone number and password.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
@@ -80,6 +80,9 @@ export default function AuthPage() {
 
         <p className="auth-help">
           Farmer account not created yet? <Link to="/farmer/register">Register here</Link>
+        </p>
+        <p className="auth-help">
+          Government staff? <Link to="/admin/login">Administrator sign in</Link>
         </p>
       </div>
     </section>

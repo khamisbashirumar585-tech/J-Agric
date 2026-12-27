@@ -81,7 +81,11 @@ export function RequireRole({ roles, children }: { roles?: Role[]; children: Rea
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <div className="page-loading" role="status">Loading…</div>;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) {
+    // Staff-only pages send signed-out visitors to the staff sign-in page.
+    const staffOnly = roles !== undefined && !roles.includes("farmer");
+    return <Navigate to={staffOnly ? "/admin/login" : "/login"} replace state={{ from: location.pathname }} />;
+  }
   if (roles && !roles.includes(user.role)) {
     return (
       <section className="notice-page">

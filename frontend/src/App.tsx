@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, HashRouter, Link, Route, Routes } from "react-router-dom";
+import { BrowserRouter, HashRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 
 // The single-file build uses #/ addresses so it works from any host, or from a file on the phone.
 const Router = import.meta.env.VITE_ROUTER === "hash" ? HashRouter : BrowserRouter;
@@ -10,6 +10,7 @@ import { I18nProvider } from "./lib/i18n";
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
+const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
 const FarmerRegistrationPage = lazy(() => import("./pages/FarmerRegistrationPage"));
 const FarmerDashboardPage = lazy(() => import("./pages/FarmerDashboardPage"));
 const ComplaintPage = lazy(() => import("./pages/ComplaintPage"));
@@ -55,6 +56,8 @@ export default function App() {
             <Route element={<PublicLayout />}>
               <Route index element={<LandingPage />} />
               <Route path="/login" element={<AuthPage />} />
+              <Route path="/admin/login" element={<AdminLoginPage />} />
+              <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
               <Route path="/status" element={<StatusPage />} />
               <Route path="/farmer/register" element={<FarmerRegistrationPage />} />
               <Route path="/complaints/new" element={<ComplaintPage />} />

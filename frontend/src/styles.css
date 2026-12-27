@@ -998,3 +998,10 @@ input[type="file"]::file-selector-button {
   color: var(--text); background: var(--raised); font: inherit; font-weight: 600; cursor: pointer;
 }
 input[type="file"]::file-selector-button:hover { border-color: var(--primary); background: var(--gold-soft); }
+
+/* Staff sign-in */
+.staff-mark { color: var(--accent); }
+.staff-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; border-radius: 26px 26px 0 0; background: linear-gradient(90deg, var(--accent), var(--primary), var(--sky, var(--primary))); }
+.staff-note { display: grid; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2, rgba(255,255,255,.04)); }
+.staff-note p { margin: 0; color: var(--muted); }
+.staff-note .button { justify-self: start; }
