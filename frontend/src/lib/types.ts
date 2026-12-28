@@ -8,6 +8,8 @@ export type User = {
   role: Role;
   is_active: boolean;
   managed_lga_id: string | null;
+  privacy_accepted_at?: string | null;
+  privacy_current?: boolean; // false: a farmer who has not agreed to the current privacy notice
 };
 
 export type Lga = { id: string; name: string; code: string };

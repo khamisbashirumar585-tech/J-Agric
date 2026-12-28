@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -26,9 +27,11 @@ from app.api.weather import router as weather_router
 from app.api.markets import router as markets_router
 from app.api.storage import router as storage_router
 from app.api.staff import router as staff_router
+from app.api.privacy import router as privacy_router
 from app.core.bootstrap import ensure_bootstrap_admin
 from app.core.config import INSECURE_SECRETS, settings
 from app.core.database import SessionLocal, engine
+from app.core.retention import purge_forever
 from app.core.middleware import InMemoryRateLimitMiddleware, SecurityHeadersMiddleware
 from app.core.web import ApiPrefixMiddleware, SpaMiddleware, frontend_directory
 
@@ -77,7 +80,11 @@ async def lifespan(_: FastAPI):
         except Exception:  # The tables may not exist yet (first run before migrations).
             db.rollback()
             logger.exception("Could not check the bootstrap administrator. Have the migrations been applied?")
-    yield
+    purge = asyncio.create_task(purge_forever())
+    try:
+        yield
+    finally:
+        purge.cancel()
 
 
 app = FastAPI(
@@ -128,6 +135,7 @@ for router in (
     programmes_router,
     notifications_router,
     reports_router,
+    privacy_router,
 ):
     app.include_router(router)
 

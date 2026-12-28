@@ -8,15 +8,18 @@ import PhotoPicker, { PhotoState } from "../components/PhotoPicker";
 import { Alert } from "../components/ui";
 import { ApiError, api, errorMessage } from "../lib/api";
 import { roleHome, useAuth } from "../lib/auth";
+import { useT } from "../lib/i18n";
 import type { Fix } from "../lib/location";
 
 export default function FarmerRegistrationPage() {
   const navigate = useNavigate();
+  const t = useT();
   const { user, signIn, refresh } = useAuth();
   const [account, setAccount] = useState({ full_name: "", phone: "", password: "" });
   const [profile, setProfile] = useState<ProfileValues>(EMPTY_PROFILE);
   const [nin, setNin] = useState("");
   const [consent, setConsent] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoState, setPhotoState] = useState<PhotoState>("idle");
   const [fix, setFix] = useState<Fix | null>(null);
@@ -32,7 +35,7 @@ export default function FarmerRegistrationPage() {
     try {
       if (!user) {
         try {
-          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo, latitude: fix?.latitude, longitude: fix?.longitude });
+          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo, latitude: fix?.latitude, longitude: fix?.longitude, privacy_accepted: privacy });
         } catch (caught) {
           // A previous attempt may have created the account but not the profile: carry on and sign in.
           // Only "this phone number already exists" means a half-finished earlier attempt; a taken NIN is a real error.
@@ -127,9 +130,16 @@ export default function FarmerRegistrationPage() {
 
           <ProfileFields values={profile} onChange={setProfile} />
 
+          {!user && (
+            <label className="check-row full-width">
+              <input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} required />
+              <span>{t("I have read the")} <Link to="/privacy" target="_blank" rel="noopener">{t("privacy notice")}</Link> {t("and I agree.")}</span>
+            </label>
+          )}
+
           <Alert kind="error">{error}</Alert>
 
-          <button className="button button-primary registration-submit" type="submit" disabled={loading || !profile.ward_id || !fix || nin.length !== 11 || !consent || !photo || photoState === "bad" || photoState === "checking"}>
+          <button className="button button-primary registration-submit" type="submit" disabled={loading || (!user && !privacy) || !profile.ward_id || !fix || nin.length !== 11 || !consent || !photo || photoState === "bad" || photoState === "checking"}>
             {loading ? "Creating profile..." : "Create farmer profile"}
             {!loading && <ArrowRight size={18} />}
           </button>

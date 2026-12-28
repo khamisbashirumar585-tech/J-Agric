@@ -1209,3 +1209,13 @@ input[type="file"]::file-selector-button:hover { border-color: var(--primary); b
 .swatch-report { background: #f59e0b; border: 2px solid #b45309; }
 .swatch-farmers { background: rgba(59, 130, 246, .45); border: 1px solid #3b82f6; border-radius: 3px; }
 @media print { .field-map { height: 420px; } }
+
+/* Privacy notice and banner */
+.privacy-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--accent, #22c55e); background: color-mix(in srgb, var(--accent, #22c55e) 12%, transparent); }
+.privacy-banner p { margin: 0; flex: 1 1 240px; }
+.privacy-banner a { font-weight: 700; }
+.privacy-body h2 { margin: 22px 0 8px; font-size: 1.1rem; }
+.privacy-body h2:first-child { margin-top: 0; }
+.privacy-body ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.privacy-body p, .privacy-body li { max-width: 70ch; }
+@media print { .privacy-banner { display: none; } }

@@ -36,6 +36,7 @@ const WeatherPage = lazy(() => import("./pages/WeatherPage"));
 const MarketsPage = lazy(() => import("./pages/MarketsPage"));
 const InputsPage = lazy(() => import("./pages/InputsPage"));
 const OperationsPage = lazy(() => import("./pages/OperationsPage"));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const FieldMapPage = lazy(() => import("./pages/FieldMapPage"));
 
 function NotFound() {
@@ -63,6 +64,7 @@ export default function App() {
               <Route path="/admin/login" element={<AdminLoginPage />} />
               <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/verify/:number" element={<VerifyCardPage />} />
               <Route path="/farmer/register" element={<FarmerRegistrationPage />} />
               <Route path="/complaints/new" element={<ComplaintPage />} />

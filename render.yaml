@@ -35,6 +35,12 @@ services:
         value: "true"                # new farmers must give a NIN and a face photo
       - key: REQUIRE_FARMER_LOCATION
         value: "true"                # farmers must share their phone's location to register and use the app
+      - key: PRIVACY_OPERATOR
+        sync: false                  # who runs the service, shown on the privacy notice
+      - key: PRIVACY_CONTACT
+        sync: false                  # where people can ask about their data (email, phone or office)
+      - key: LOCATION_RETENTION_DAYS
+        value: "90"                  # saved farmer locations not refreshed for this long are cleared
       - key: IMAGE_PROVIDER
         value: none                  # "openai" or "gemini" once a key below is set
       - key: OPENAI_API_KEY

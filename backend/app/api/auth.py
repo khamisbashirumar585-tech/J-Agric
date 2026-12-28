@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -31,6 +33,7 @@ class RegisterRequest(BaseModel):
     # Required for new farmers (REQUIRE_FARMER_LOCATION). The farm details, with the location, are saved right after.
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    privacy_accepted: bool = False  # the person ticked "I have read the privacy notice"
 
     @field_validator("phone")
     @classmethod
@@ -71,6 +74,8 @@ class CurrentUserResponse(BaseModel):
     role: UserRole
     is_active: bool
     managed_lga_id: str | None = None
+    privacy_accepted_at: datetime | None = None
+    privacy_current: bool = True  # false when they have not agreed to the current privacy notice
 
 
 def serialize_user(user: User) -> CurrentUserResponse:
@@ -82,6 +87,9 @@ def serialize_user(user: User) -> CurrentUserResponse:
         role=user.role,
         is_active=user.is_active,
         managed_lga_id=str(user.managed_lga_id) if user.managed_lga_id else None,
+        privacy_accepted_at=user.privacy_accepted_at,
+        # Only farmers are asked to agree; staff accounts are made by administrators.
+        privacy_current=user.role != UserRole.FARMER or user.privacy_version == settings.privacy_version,
     )
 
 
@@ -94,6 +102,8 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
             detail="A user with this phone number already exists.",
         )
 
+    if settings.require_privacy_consent and not request.privacy_accepted:
+        raise HTTPException(status_code=422, detail="Please read the privacy notice and tick the box to agree before you register.")
     if settings.require_farmer_location and (request.latitude is None or request.longitude is None):
         raise HTTPException(
             status_code=422,
@@ -118,6 +128,8 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
         role=UserRole.FARMER,
         is_active=True,
     )
+    if request.privacy_accepted:
+        user.privacy_accepted_at, user.privacy_version = datetime.now(timezone.utc), settings.privacy_version
     db.add(user)
     db.flush()
     if wants_identity:
@@ -151,6 +163,17 @@ def login(request: LoginRequest, http_request: Request, db: Session = Depends(ge
         access_token=create_access_token(user.id, user.role.value),
         role=user.role,
     )
+
+
+@router.post("/privacy/accept", response_model=CurrentUserResponse)
+def accept_privacy(http_request: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)) -> CurrentUserResponse:
+    """For farmers who signed up before the notice existed, or when the notice changes."""
+    current_user.privacy_accepted_at, current_user.privacy_version = datetime.now(timezone.utc), settings.privacy_version
+    record_audit(db, action="user.privacy_accepted", entity_type="user", actor_id=current_user.id, entity_id=current_user.id,
+                 request=http_request, details={"version": settings.privacy_version})
+    db.commit()
+    db.refresh(current_user)
+    return serialize_user(current_user)
 
 
 @router.get("/me", response_model=CurrentUserResponse)

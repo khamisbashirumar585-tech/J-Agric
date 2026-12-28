@@ -48,6 +48,9 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         index=True,
         nullable=True,
     )
+    # The privacy notice this person agreed to, and when.
+    privacy_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    privacy_version: Mapped[str | None] = mapped_column(String(20))
 
     farmer_profile: Mapped["FarmerProfile | None"] = relationship(back_populates="user")
     extension_officer_profile: Mapped["ExtensionOfficer | None"] = relationship(back_populates="user")

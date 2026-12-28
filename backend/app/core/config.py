@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     # Farmer identity (NIN + face-checked photo)
     require_farmer_identity: bool = True  # new farmers must give a NIN and a clear face photo
     require_farmer_location: bool = True  # farmers must share their phone's location to register and to use the app
+    # Privacy notice: new farmers must agree to it. Change privacy_version when the notice changes materially,
+    # and every farmer is asked to read and accept it again.
+    require_privacy_consent: bool = True
+    privacy_version: str = "2026-12-28"
+    privacy_operator: str = ""  # who runs the service, shown on the notice (for example an office or company name)
+    privacy_contact: str = ""  # where people can ask about their data (email, phone or office)
+    location_retention_days: int = 90  # a farmer's saved location is cleared if not refreshed for this long (0 = keep)
     nin_verifier: str = "manual"  # "manual" = staff review; see app/core/identity.py to plug in a provider
     # Key that locks stored NINs. Leave empty to derive one from SECRET_KEY (then keep SECRET_KEY stable).
     data_encryption_key: str = ""

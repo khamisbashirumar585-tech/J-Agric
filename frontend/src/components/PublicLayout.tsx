@@ -38,6 +38,7 @@ import { useMotion, useTheme } from "../lib/theme";
 import AgriBackdrop from "./AgriBackdrop";
 import Avatar from "./Avatar";
 import LocationGate from "./LocationGate";
+import PrivacyBanner from "./PrivacyBanner";
 import OfflineBanner from "./OfflineBanner";
 import { ErrorBoundary } from "./ui";
 
@@ -277,6 +278,7 @@ export default function PublicLayout() {
         <div className="app-content">
           <main id="main-content" tabIndex={-1}>
             <ErrorBoundary key={location.pathname}>
+              <PrivacyBanner />
               <LocationGate>
                 <Outlet />
               </LocationGate>
@@ -307,7 +309,7 @@ export default function PublicLayout() {
               </div>
             </div>
             <div className="footer-bottom">
-              <span>© {new Date().getFullYear()} J-AGRIC AI</span>
+              <span>© {new Date().getFullYear()} J-AGRIC AI · <Link to="/privacy">{t("Privacy notice")}</Link></span>
               <button type="button" className="motion-toggle" onClick={motion.toggle} aria-pressed={motion.on}>
                 {motion.on ? t("Animated background: on") : t("Animated background: off")}
               </button>
