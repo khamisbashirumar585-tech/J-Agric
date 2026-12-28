@@ -90,6 +90,11 @@ class FarmerProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     farm_size: Mapped[str | None] = mapped_column(String(50))
     primary_crops: Mapped[str | None] = mapped_column(String(255))
     profile_photo_url: Mapped[str | None] = mapped_column(String(500))
+    # Where the farmer last shared their location from (phone GPS or network). Latest only, not a history.
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    location_accuracy_m: Mapped[float | None] = mapped_column(Float)
+    location_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship(back_populates="farmer_profile")
     lga: Mapped["LocalGovernmentArea"] = relationship(back_populates="farmer_profiles")

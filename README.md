@@ -53,6 +53,16 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
 - Keep `SECRET_KEY` stable (or set `DATA_ENCRYPTION_KEY`). If it changes, stored NINs cannot be opened.
 - NINs are personal data under the Nigeria Data Protection Act 2023. Registration asks for consent; get legal advice on retention and who may see them before wide release.
 
+**Phone location (required for farmers).** Registration asks the phone for its location, and the form cannot be sent without it (`REQUIRE_FARMER_LOCATION=true`). Whenever a signed-in farmer opens the app, it checks that location is still switched on, shows step-by-step help if it is not, and sends the latest location at most every 15 minutes. Staff and visitors who are not signed in are never asked.
+- Only the **latest** location is kept, on the farmer's profile. Staff in the farmer's area see it (with a map link) on the Verification review screen; it is not shown on cards or on any public page.
+- The block screen is part of the app, so it cannot stop someone calling the API directly. It is a service rule, not a security control. A short GPS failure does not lock a farmer out if their phone shared its location in the last day.
+- Browsers share location only with `https` addresses (Render gives you one). Farmers who registered before this was added are asked the next time they open the app.
+- A phone location is personal data. Say in your privacy notice why you collect it, and get legal advice on how long to keep it.
+
+**Farmer ID cards.** Under **ID cards** (`/admin/id-cards`, LGA and state staff) staff choose verified farmers and print bank-card-size cards (85.6 x 54 mm): photo, name, farmer number, LGA and community, masked NIN, and the same dark farm-tool look as the app (a "light card" option saves ink). The back has a QR code that opens a public check page (`/verify/<farmer number>`) showing only "valid", a short name (for example "Aisha G.") and the LGA. A card stops being valid when the farmer is no longer verified. Every print is written to the audit log.
+- The card says it is a J-AGRIC AI platform card and **not** a government identity document. Do not add a state seal or official logo without written permission from the ministry.
+- Cards print side by side on A4 (four farmers per page). On an iPhone, tap Print and pinch out on the preview to save a PDF. Switch on "Background graphics" if colours are missing.
+
 **Voice in the AI assistant.** The microphone button turns speech into text and "voice mode" reads answers aloud, using the phone's own speech engines (nothing extra to pay for). It works best in Chrome on Android. iPhones and some browsers have no voice typing in web pages (the keyboard's microphone key still works), and most phones have no Hausa voice installed, so Hausa answers may not be read aloud.
 
 **Photos in the AI assistant.** The camera button sends a photo with the question. It is shrunk on the phone first, checked on the server, and passed to Gemini or Claude when `AI_PROVIDER` is `gemini` or `anthropic`. In demo mode the assistant says honestly that it cannot look at photos.

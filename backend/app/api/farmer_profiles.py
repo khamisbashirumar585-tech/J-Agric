@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, require_roles
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import (
     FarmerProfile,
@@ -31,6 +32,19 @@ class FarmerProfileRequest(BaseModel):
     farm_size: str | None = Field(default=None, max_length=50)
     primary_crops: str | None = Field(default=None, max_length=255)
     profile_photo_url: str | None = Field(default=None, max_length=500)
+    # Shared from the phone's location setting. Required for new profiles (REQUIRE_FARMER_LOCATION).
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+
+
+class LocationRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+
+
+NEEDS_LOCATION = "Location is required. Allow location for this website in your phone or browser settings, then try again."
 
 
 class FarmerProfileResponse(BaseModel):
@@ -50,6 +64,10 @@ class FarmerProfileResponse(BaseModel):
     farm_size: str | None
     primary_crops: str | None
     profile_photo_url: str | None
+    latitude: float | None = None
+    longitude: float | None = None
+    location_accuracy_m: float | None = None
+    location_updated_at: datetime | None = None
 
 
 def generate_farmer_number(db: Session) -> str:
@@ -82,7 +100,18 @@ def serialize_profile(profile: FarmerProfile, db: Session) -> FarmerProfileRespo
         farm_size=profile.farm_size,
         primary_crops=profile.primary_crops,
         profile_photo_url=profile.profile_photo_url,
+        latitude=profile.latitude,
+        longitude=profile.longitude,
+        location_accuracy_m=profile.location_accuracy_m,
+        location_updated_at=profile.location_updated_at,
     )
+
+
+def store_location(profile: FarmerProfile, latitude: float, longitude: float, accuracy_m: float | None) -> None:
+    profile.latitude = round(latitude, 6)
+    profile.longitude = round(longitude, 6)
+    profile.location_accuracy_m = round(accuracy_m, 1) if accuracy_m is not None else None
+    profile.location_updated_at = datetime.now(timezone.utc)
 
 
 @router.post("/me", response_model=FarmerProfileResponse, status_code=status.HTTP_201_CREATED)
@@ -94,6 +123,8 @@ def create_profile(
     existing = db.scalar(select(FarmerProfile).where(FarmerProfile.user_id == current_user.id))
     if existing is not None:
         raise HTTPException(status_code=409, detail="This account already has a farmer profile.")
+    if settings.require_farmer_location and (request.latitude is None or request.longitude is None):
+        raise HTTPException(status_code=422, detail=NEEDS_LOCATION)
 
     lga = db.get(LocalGovernmentArea, request.lga_id)
     ward = db.get(Ward, request.ward_id)
@@ -115,6 +146,8 @@ def create_profile(
         primary_crops=request.primary_crops,
         profile_photo_url=request.profile_photo_url,
     )
+    if request.latitude is not None and request.longitude is not None:
+        store_location(profile, request.latitude, request.longitude, request.accuracy_m)
     db.add(profile)
     db.commit()
     db.refresh(profile)
@@ -158,6 +191,24 @@ def update_profile(
     profile.farm_size = request.farm_size
     profile.primary_crops = request.primary_crops
     profile.profile_photo_url = request.profile_photo_url
+    if request.latitude is not None and request.longitude is not None:
+        store_location(profile, request.latitude, request.longitude, request.accuracy_m)
+    db.commit()
+    db.refresh(profile)
+    return serialize_profile(profile, db)
+
+
+@router.put("/me/location", response_model=FarmerProfileResponse)
+def update_location(
+    request: LocationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.FARMER)),
+) -> FarmerProfileResponse:
+    """The app sends the phone's current location while a farmer is using it. Only the latest one is kept."""
+    profile = db.scalar(select(FarmerProfile).where(FarmerProfile.user_id == current_user.id))
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Farmer profile not found.")
+    store_location(profile, request.latitude, request.longitude, request.accuracy_m)
     db.commit()
     db.refresh(profile)
     return serialize_profile(profile, db)

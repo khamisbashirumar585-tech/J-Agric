@@ -33,6 +33,8 @@ services:
         value: gemini-3.6-flash      # change if Google renames or retires it
       - key: REQUIRE_FARMER_IDENTITY
         value: "true"                # new farmers must give a NIN and a face photo
+      - key: REQUIRE_FARMER_LOCATION
+        value: "true"                # farmers must share their phone's location to register and use the app
       - key: IMAGE_PROVIDER
         value: none                  # "openai" or "gemini" once a key below is set
       - key: OPENAI_API_KEY

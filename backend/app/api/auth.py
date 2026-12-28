@@ -28,6 +28,9 @@ class RegisterRequest(BaseModel):
     nin: str | None = Field(default=None, max_length=40)
     nin_consent: bool = False
     photo: str | None = Field(default=None, max_length=6_000_000)
+    # Required for new farmers (REQUIRE_FARMER_LOCATION). The farm details, with the location, are saved right after.
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
 
     @field_validator("phone")
     @classmethod
@@ -91,6 +94,11 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
             detail="A user with this phone number already exists.",
         )
 
+    if settings.require_farmer_location and (request.latitude is None or request.longitude is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Location is required. Allow location for this website in your phone or browser settings, then try again.",
+        )
     wants_identity = bool(request.nin or request.photo)
     if settings.require_farmer_identity and not (request.nin and request.photo):
         raise HTTPException(status_code=422, detail="Your NIN and a photo of your face are required to register.")

@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   CloudSun,
   Ellipsis,
+  IdCard,
   Languages,
   LayoutDashboard,
   LogOut,
@@ -35,6 +36,7 @@ import { useI18n } from "../lib/i18n";
 import { useMotion, useTheme } from "../lib/theme";
 import AgriBackdrop from "./AgriBackdrop";
 import Avatar from "./Avatar";
+import LocationGate from "./LocationGate";
 import OfflineBanner from "./OfflineBanner";
 import { ErrorBoundary } from "./ui";
 
@@ -129,6 +131,7 @@ export default function PublicLayout() {
     if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
     list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
     if (isAdmin) list.push({ to: "/admin/verification", label: "Verification", icon: ShieldCheck });
+    if (isAdmin) list.push({ to: "/admin/id-cards", label: "ID cards", icon: IdCard });
     if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
     if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
     list.push({ to: "/notifications", label: "Notifications", icon: Bell });
@@ -272,7 +275,9 @@ export default function PublicLayout() {
         <div className="app-content">
           <main id="main-content" tabIndex={-1}>
             <ErrorBoundary key={location.pathname}>
-              <Outlet />
+              <LocationGate>
+                <Outlet />
+              </LocationGate>
             </ErrorBoundary>
           </main>
 

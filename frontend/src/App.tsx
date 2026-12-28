@@ -12,6 +12,8 @@ const LandingPage = lazy(() => import("./pages/LandingPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
 const VerificationPage = lazy(() => import("./pages/VerificationPage"));
+const IdCardsPage = lazy(() => import("./pages/IdCardsPage"));
+const VerifyCardPage = lazy(() => import("./pages/VerifyCardPage"));
 const FarmerRegistrationPage = lazy(() => import("./pages/FarmerRegistrationPage"));
 const FarmerDashboardPage = lazy(() => import("./pages/FarmerDashboardPage"));
 const ComplaintPage = lazy(() => import("./pages/ComplaintPage"));
@@ -60,6 +62,7 @@ export default function App() {
               <Route path="/admin/login" element={<AdminLoginPage />} />
               <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/verify/:number" element={<VerifyCardPage />} />
               <Route path="/farmer/register" element={<FarmerRegistrationPage />} />
               <Route path="/complaints/new" element={<ComplaintPage />} />
               <Route path="/complaints/track" element={<TrackComplaintPage />} />
@@ -81,6 +84,7 @@ export default function App() {
               <Route path="/lga" element={<RequireRole roles={["lga_admin"]}><AdministrationPage mode="lga" /></RequireRole>} />
               <Route path="/state" element={<RequireRole roles={["state_admin", "super_admin"]}><AdministrationPage mode="state" /></RequireRole>} />
               <Route path="/admin/verification" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><VerificationPage /></RequireRole>} />
+              <Route path="/admin/id-cards" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><IdCardsPage /></RequireRole>} />
               <Route path="/admin/staff" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><StaffPage /></RequireRole>} />
               <Route path="/admin/programmes" element={<RequireRole roles={["state_admin", "super_admin"]}><ProgrammeAdminPage /></RequireRole>} />
               <Route path="*" element={<NotFound />} />

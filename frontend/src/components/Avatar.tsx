@@ -12,6 +12,15 @@ export function forgetPhoto(userId: string): void {
   window.dispatchEvent(new CustomEvent("jagric:photo", { detail: userId }));
 }
 
+/** The photo if it has already been fetched (null = the farmer has none, undefined = not fetched yet). */
+export function peekPhoto(userId: string): string | null | undefined {
+  return cache.get(userId);
+}
+
+export function loadPhoto(userId: string): Promise<string | null> {
+  return load(userId);
+}
+
 function load(userId: string): Promise<string | null> {
   if (cache.has(userId)) return Promise.resolve(cache.get(userId) ?? null);
   let request = waiting.get(userId);

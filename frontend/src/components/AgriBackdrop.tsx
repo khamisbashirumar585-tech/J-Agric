@@ -144,6 +144,9 @@ const SYMBOLS: Record<string, JSX.Element> = {
   ),
 };
 
+/** The same hand-drawn farm tools, for places that draw them outside the moving backdrop (the printed ID card). */
+export { SYMBOLS as AGRI_SYMBOLS };
+
 type Item = {
   icon: keyof typeof SYMBOLS;
   x: number; // left, % of the viewport

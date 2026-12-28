@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { BadgeCheck, Eye, ShieldAlert } from "lucide-react";
+import { BadgeCheck, Eye, IdCard, MapPin, ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import Avatar, { forgetPhoto } from "../components/Avatar";
 import { Alert, Modal, Pager, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -17,7 +18,8 @@ type Row = {
   review_note: string | null;
   submitted_at: string | null;
 };
-type Detail = Row & { nin: string; face_score: number | null };
+type Place = { latitude: number; longitude: number; accuracy_m: number | null; updated_at: string | null };
+type Detail = Row & { nin: string; face_score: number | null; location: Place | null };
 
 const TABS: { key: string; label: string }[] = [
   { key: "pending", label: "Waiting for review" },
@@ -134,12 +136,32 @@ export default function VerificationPage() {
               <div><dt>Status</dt><dd><span className={`id-pill id-${open.status}`}>{STATUS_TEXT[open.status]}</span></dd></div>
               <div><dt>NIN</dt><dd>{detail ? <strong className="nin-full">{detail.nin}</strong> : open.nin_masked}</dd></div>
               {detail?.face_score != null && <div><dt>Face check score</dt><dd>{detail.face_score}</dd></div>}
+              {detail && (
+                <div>
+                  <dt>Last shared location</dt>
+                  <dd>
+                    {detail.location ? (
+                      <>
+                        <a href={`https://www.google.com/maps?q=${detail.location.latitude},${detail.location.longitude}`} target="_blank" rel="noopener noreferrer">
+                          <MapPin size={14} aria-hidden="true" /> {detail.location.latitude.toFixed(4)}, {detail.location.longitude.toFixed(4)}
+                        </a>
+                        {detail.location.updated_at && <span className="muted"> · {new Date(detail.location.updated_at).toLocaleString()}</span>}
+                      </>
+                    ) : "Not shared yet"}
+                  </dd>
+                </div>
+              )}
             </dl>
             {open.review_note && <p className="muted">Note: {open.review_note}</p>}
             {!detail && (
               <button type="button" className="button button-secondary" onClick={() => void showNin(open)}>
-                <Eye size={16} aria-hidden="true" /> Show full NIN
+                <Eye size={16} aria-hidden="true" /> Show full NIN and location
               </button>
+            )}
+            {open.status === "verified" && (
+              <Link className="button button-secondary" to={`/admin/id-cards?q=${encodeURIComponent(open.farmer_number)}`}>
+                <IdCard size={16} aria-hidden="true" /> Print ID card
+              </Link>
             )}
             <p className="muted small">Check the NIN against the NIMC record yourself (for example with your office's NIMC access), and that the photo is of the same person as the one registering. The app checks only that the photo shows one clear face.</p>
 

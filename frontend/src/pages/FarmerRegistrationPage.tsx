@@ -2,11 +2,13 @@ import { FormEvent, useState } from "react";
 import { ArrowRight, Sprout } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import ProfileFields, { EMPTY_PROFILE, ProfileValues, profilePayload } from "../components/ProfileFields";
+import LocationField from "../components/LocationField";
 import NinFields from "../components/NinFields";
 import PhotoPicker, { PhotoState } from "../components/PhotoPicker";
 import { Alert } from "../components/ui";
 import { ApiError, api, errorMessage } from "../lib/api";
 import { roleHome, useAuth } from "../lib/auth";
+import type { Fix } from "../lib/location";
 
 export default function FarmerRegistrationPage() {
   const navigate = useNavigate();
@@ -17,6 +19,7 @@ export default function FarmerRegistrationPage() {
   const [consent, setConsent] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoState, setPhotoState] = useState<PhotoState>("idle");
+  const [fix, setFix] = useState<Fix | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,7 +32,7 @@ export default function FarmerRegistrationPage() {
     try {
       if (!user) {
         try {
-          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo });
+          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo, latitude: fix?.latitude, longitude: fix?.longitude });
         } catch (caught) {
           // A previous attempt may have created the account but not the profile: carry on and sign in.
           // Only "this phone number already exists" means a half-finished earlier attempt; a taken NIN is a real error.
@@ -38,7 +41,7 @@ export default function FarmerRegistrationPage() {
         await signIn(account.phone, account.password);
       }
       try {
-        await api.post("/farmers/me", profilePayload(profile));
+        await api.post("/farmers/me", { ...profilePayload(profile), latitude: fix?.latitude, longitude: fix?.longitude, accuracy_m: fix?.accuracy_m });
       } catch (caught) {
         if (!(caught instanceof ApiError && caught.status === 409)) throw caught;
       }
@@ -115,11 +118,18 @@ export default function FarmerRegistrationPage() {
             </div>
           </fieldset>
 
+          <fieldset>
+            <legend>Your location</legend>
+            <div className="form-grid">
+              <LocationField value={fix} onChange={setFix} />
+            </div>
+          </fieldset>
+
           <ProfileFields values={profile} onChange={setProfile} />
 
           <Alert kind="error">{error}</Alert>
 
-          <button className="button button-primary registration-submit" type="submit" disabled={loading || !profile.ward_id || nin.length !== 11 || !consent || !photo || photoState === "bad" || photoState === "checking"}>
+          <button className="button button-primary registration-submit" type="submit" disabled={loading || !profile.ward_id || !fix || nin.length !== 11 || !consent || !photo || photoState === "bad" || photoState === "checking"}>
             {loading ? "Creating profile..." : "Create farmer profile"}
             {!loading && <ArrowRight size={18} />}
           </button>

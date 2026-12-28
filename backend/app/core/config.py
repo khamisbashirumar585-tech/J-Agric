@@ -64,6 +64,7 @@ class Settings(BaseSettings):
 
     # Farmer identity (NIN + face-checked photo)
     require_farmer_identity: bool = True  # new farmers must give a NIN and a clear face photo
+    require_farmer_location: bool = True  # farmers must share their phone's location to register and to use the app
     nin_verifier: str = "manual"  # "manual" = staff review; see app/core/identity.py to plug in a provider
     # Key that locks stored NINs. Leave empty to derive one from SECRET_KEY (then keep SECRET_KEY stable).
     data_encryption_key: str = ""
