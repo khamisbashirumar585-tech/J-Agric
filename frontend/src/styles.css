@@ -1219,3 +1219,9 @@ input[type="file"]::file-selector-button:hover { border-color: var(--primary); b
 .privacy-body ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .privacy-body p, .privacy-body li { max-width: 70ch; }
 @media print { .privacy-banner { display: none; } }
+
+/* AI check */
+.detail-list { display: grid; gap: 8px; margin: 0; }
+.detail-list > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid rgba(127, 127, 127, .2); }
+.detail-list dt { color: var(--text-2); }
+.detail-list dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

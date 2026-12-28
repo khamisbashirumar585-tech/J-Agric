@@ -28,6 +28,7 @@ from app.api.markets import router as markets_router
 from app.api.storage import router as storage_router
 from app.api.staff import router as staff_router
 from app.api.privacy import router as privacy_router
+from app.api.ai_check import router as ai_check_router
 from app.core.bootstrap import ensure_bootstrap_admin
 from app.core.config import INSECURE_SECRETS, settings
 from app.core.database import SessionLocal, engine
@@ -136,6 +137,7 @@ for router in (
     notifications_router,
     reports_router,
     privacy_router,
+    ai_check_router,
 ):
     app.include_router(router)
 

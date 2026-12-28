@@ -240,3 +240,62 @@ def test_crop_doctor_runs_on_gemini_with_the_photo(monkeypatch) -> None:
     assert body["demo_mode"] is False and body["provider"] == "gemini"
     assert body["possible_causes"][0]["name"] == "Fall armyworm"
     assert fake.calls[0]["json"]["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "image/png"
+
+
+def _staff(role: UserRole) -> dict:
+    db = SessionLocal()
+    try:
+        user = User(full_name="AI Check Admin", phone=f"0805{uuid.uuid4().int % 10_000_000:07d}", password_hash="x", role=role, is_active=True)
+        db.add(user)
+        db.commit()
+        return {"Authorization": f"Bearer {create_access_token(user.id, user.role.value)}"}
+    finally:
+        db.close()
+
+
+def test_ai_check_is_state_level_only_and_never_shows_the_key(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "SECRET-TEST-KEY")
+    monkeypatch.setattr(settings, "gemini_model", "gemini-main")
+    monkeypatch.setattr(settings, "gemini_fallback_model", "gemini-backup")
+    monkeypatch.setattr(ai.time, "sleep", lambda _s: None)
+    class MainModelMissing(FakeGemini):
+        def __call__(self, url, headers=None, json=None, timeout=None):  # the main model is never open to this key
+            self.replies = [(404, {"error": {"message": "not found"}})] if "gemini-main" in url else [(200, answer("Millet is planted in June."))]
+            return super().__call__(url, headers, json, timeout)
+
+    fake = MainModelMissing()
+    monkeypatch.setattr(ai.httpx, "post", fake)
+    assert client.post("/ai/check").status_code == 401
+    assert client.post("/ai/check", headers=_staff(UserRole.LGA_ADMIN)).status_code == 403
+    assert client.post("/ai/check", headers=_staff(UserRole.FARMER)).status_code == 403
+    ok = client.post("/ai/check", headers=_staff(UserRole.STATE_ADMIN))
+    assert ok.status_code == 200
+    data = ok.json()
+    assert "SECRET-TEST-KEY" not in ok.text
+    assert data["provider"] == "gemini" and data["key_present"] is True
+    assert [t["ok"] for t in data["tests"]] == [True, True] and data["tests"][0]["model_used"] == "gemini-backup"
+    assert "backup model answered" in data["summary"]
+    # the Hausa question really went out in Hausa mode
+    assert any("Reply in Hausa" in c["json"]["systemInstruction"]["parts"][0]["text"] for c in fake.calls)
+
+
+def test_ai_check_explains_a_bad_key_without_leaking_it(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "SECRET-TEST-KEY")
+    monkeypatch.setattr(ai.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ai.httpx, "post", FakeGemini((400, {"error": {"message": "API key not valid. Please pass a valid API key. SECRET-TEST-KEY"}})))
+    data = client.post("/ai/check", headers=_staff(UserRole.SUPER_ADMIN)).json()
+    assert not any(t["ok"] for t in data["tests"]) and "did not answer" in data["summary"]
+    assert "API key not valid" in data["tests"][0]["technical"] and "SECRET-TEST-KEY" not in str(data)
+    assert data["tests"][0]["problem"].startswith("The AI assistant is not set up correctly")
+
+
+def test_ai_check_says_what_is_missing(monkeypatch) -> None:
+    h = _staff(UserRole.SUPER_ADMIN)
+    monkeypatch.setattr(settings, "ai_provider", "stub")
+    assert "still 'stub'" in client.post("/ai/check", headers=h).json()["summary"]
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    data = client.post("/ai/check", headers=h).json()
+    assert data["key_present"] is False and "GEMINI_API_KEY is empty" in data["summary"] and data["tests"] == []

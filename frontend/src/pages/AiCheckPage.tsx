@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { CheckCircle2, Sparkles, XCircle } from "lucide-react";
+import { Alert, Spinner } from "../components/ui";
+import { api, errorMessage } from "../lib/api";
+
+type Test = { name: string; ok: boolean; ms: number; model_used: string; answer: string; problem: string; technical: string };
+type Check = {
+  provider: string; model: string; fallback_model: string; key_present: boolean; key_name: string;
+  image_provider: string; image_key_present: boolean; tests: Test[]; summary: string;
+};
+
+const yes = (value: boolean) => (value ? "Yes" : "No");
+
+export default function AiCheckPage() {
+  const [result, setResult] = useState<Check | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function run() {
+    setLoading(true);
+    setError("");
+    try {
+      setResult(await api.post<Check>("/ai/check"));
+    } catch (caught) {
+      setError(errorMessage(caught, "The check could not run."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const allOk = result !== null && result.tests.length > 0 && result.tests.every((t) => t.ok);
+
+  return (
+    <section className="dashboard-page">
+      <div className="dashboard-heading">
+        <div>
+          <p className="eyebrow">AI check</p>
+          <h1>Is the AI connected?</h1>
+          <p className="muted">Sends two short test questions (English and Hausa) to your AI service with the key saved in Render. The key is never shown here.</p>
+        </div>
+      </div>
+
+      <button type="button" className="button button-primary" onClick={() => void run()} disabled={loading}>
+        <Sparkles size={18} /> {loading ? "Testing…" : result ? "Test again" : "Test the AI now"}
+      </button>
+      {loading && <Spinner />}
+      <Alert kind="error">{error}</Alert>
+
+      {result && (
+        <>
+          <Alert kind={allOk ? "success" : result.tests.some((t) => t.ok) ? "info" : "error"}>{result.summary}</Alert>
+          <div className="table-card">
+            <h2>Settings the server is using</h2>
+            <dl className="detail-list">
+              <div><dt>AI service</dt><dd>{result.provider}</dd></div>
+              {result.model && <div><dt>Model</dt><dd>{result.model}{result.fallback_model ? ` (backup: ${result.fallback_model})` : ""}</dd></div>}
+              {result.key_name && <div><dt>{result.key_name} saved</dt><dd>{yes(result.key_present)}</dd></div>}
+              <div><dt>AI pictures</dt><dd>{result.image_provider === "none" ? "Off" : `${result.image_provider} (key saved: ${yes(result.image_key_present)})`}</dd></div>
+            </dl>
+          </div>
+          {result.tests.map((test) => (
+            <div className="table-card" key={test.name}>
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {test.ok ? <CheckCircle2 size={20} color="#22c55e" aria-hidden /> : <XCircle size={20} color="#ef4444" aria-hidden />}
+                {test.name}: {test.ok ? "worked" : "failed"} <small className="muted">({(test.ms / 1000).toFixed(1)} s{test.model_used ? `, ${test.model_used}` : ""})</small>
+              </h2>
+              {test.ok ? <p>{test.answer}</p> : (
+                <>
+                  <p>{test.problem}</p>
+                  {test.technical && <p className="muted"><strong>Reason from the AI service:</strong> {test.technical}</p>}
+                </>
+              )}
+            </div>
+          ))}
+          {!allOk && result.key_present && result.tests.length > 0 && (
+            <div className="table-card">
+              <h2>What to try</h2>
+              <ul className="advice-list">
+                <li className="advice-info">"API key not valid" or status 400/403: copy the key again from Google AI Studio into GEMINI_API_KEY in Render, with no spaces, then save.</li>
+                <li className="advice-info">Status 404 or "model not found": set GEMINI_MODEL to a model your key can use (for example gemini-2.5-flash).</li>
+                <li className="advice-info">Status 429: you have used your free allowance for now. Wait a few minutes, or enable billing in Google AI Studio.</li>
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

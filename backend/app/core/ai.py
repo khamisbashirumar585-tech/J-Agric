@@ -13,7 +13,12 @@ logger = logging.getLogger("jagric.ai")
 
 
 class AIUnavailableError(RuntimeError):
-    """Raised when the assistant cannot answer right now. The message is safe to show farmers."""
+    """Raised when the assistant cannot answer right now. The message is safe to show farmers.
+    `detail` is the technical reason (for example Google's own error text). Only the owner's AI check page shows it."""
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
 
 
 PHOTO_RULES = (
@@ -219,6 +224,15 @@ class GeminiProvider(AIProvider):
         self.api_key = api_key
         self.model = model.strip() or "gemini-3.6-flash"
         self.fallback_model = fallback_model.strip()
+        self.used_model = ""  # the model that actually answered the last call (the main one or the fallback)
+
+    def _why(self, response: httpx.Response) -> str:
+        """Google's own explanation of a failed call, with the key removed. For the owner's AI check only."""
+        try:
+            message = str((response.json().get("error") or {}).get("message") or "")
+        except ValueError:
+            message = response.text
+        return f"HTTP {response.status_code}: {message[:300]}".replace(self.api_key, "[key]") if self.api_key else f"HTTP {response.status_code}"
 
     # -- request plumbing -------------------------------------------------------------------------
 
@@ -242,7 +256,10 @@ class GeminiProvider(AIProvider):
                 return response
             if attempt == 0:
                 time.sleep(1.5)
-        raise AIUnavailableError("The AI assistant did not answer. Please try again in a moment.") from last_error
+        raise AIUnavailableError(
+            "The AI assistant did not answer. Please try again in a moment.",
+            f"Network problem: {last_error.__class__.__name__ if last_error else 'unknown'}",
+        ) from last_error
 
     def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float) -> str:
         if not self.api_key:
@@ -268,13 +285,14 @@ class GeminiProvider(AIProvider):
 
         if response.status_code != 200:
             logger.error("Gemini request failed: HTTP %s %s", response.status_code, response.text[:300])
+            why = self._why(response)
             if response.status_code in (401, 403) or (response.status_code == 400 and "API key" in response.text):
-                raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.")
+                raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.", why)
             if response.status_code == 404:
-                raise AIUnavailableError("The AI model is not available. Please tell the site owner.")
+                raise AIUnavailableError("The AI model is not available. Please tell the site owner.", why)
             if response.status_code == 429:
-                raise AIUnavailableError("The AI assistant is busy right now. Please try again in a few minutes.")
-            raise AIUnavailableError("The AI assistant is busy right now. Please try again in a moment.")
+                raise AIUnavailableError("The AI assistant is busy right now. Please try again in a few minutes.", why)
+            raise AIUnavailableError("The AI assistant is busy right now. Please try again in a moment.", why)
 
         try:
             data = response.json()
@@ -291,6 +309,7 @@ class GeminiProvider(AIProvider):
             raise AIUnavailableError("The AI sent an answer we could not read. Please try again.") from error
         if not text:
             raise AIUnavailableError("The AI assistant did not return an answer. Please rephrase your question.")
+        self.used_model = model
         return text
 
     # -- AIProvider -------------------------------------------------------------------------------

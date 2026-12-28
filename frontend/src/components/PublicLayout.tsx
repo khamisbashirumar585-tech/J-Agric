@@ -18,6 +18,7 @@ import {
   PackageOpen,
   SearchCheck,
   Settings2,
+  Sparkles,
   Sprout,
   Stethoscope,
   Store,
@@ -136,6 +137,7 @@ export default function PublicLayout() {
     if (isAdmin) list.push({ to: "/admin/verification", label: "Verification", icon: ShieldCheck });
     if (isAdmin) list.push({ to: "/admin/id-cards", label: "ID cards", icon: IdCard });
     if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
+    if (isStateLevel) list.push({ to: "/admin/ai-check", label: "AI check", icon: Sparkles });
     if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
     list.push({ to: "/notifications", label: "Notifications", icon: Bell });
     return list;
