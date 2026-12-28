@@ -108,3 +108,11 @@ def test_old_locations_are_cleared_and_recent_ones_kept(monkeypatch) -> None:
         assert purge_old_locations(db) == {"profiles": 0, "reports": 0}
     finally:
         db.close()
+
+
+def test_blank_ai_and_image_provider_mean_demo_and_off() -> None:
+    from app.core.config import Settings
+
+    blank = Settings(ai_provider="  ", image_provider="")
+    assert blank.ai_provider == "stub" and blank.image_provider == "none"
+    assert Settings(ai_provider="gemini").ai_provider == "gemini"

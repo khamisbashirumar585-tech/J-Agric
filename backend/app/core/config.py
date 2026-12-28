@@ -95,6 +95,17 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("ai_provider", mode="before")
+    @classmethod
+    def _blank_ai_provider_is_stub(cls, value: object) -> object:
+        # A variable left empty in the hosting dashboard means "not set": demo answers, not a failed start-up.
+        return "stub" if value is None or not str(value).strip() else value
+
+    @field_validator("image_provider", mode="before")
+    @classmethod
+    def _blank_image_provider_is_none(cls, value: object) -> object:
+        return "none" if value is None or not str(value).strip() else value
+
     @field_validator("database_url")
     @classmethod
     def _normalize_database_url(cls, value: str) -> str:

@@ -26,7 +26,7 @@ services:
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false                  # at least 10 characters; delete this variable after first sign-in
       - key: AI_PROVIDER
-        value: stub                  # "gemini" once GEMINI_API_KEY is set, or "anthropic" once ANTHROPIC_API_KEY is set
+        sync: false                  # set in the Render dashboard: "gemini" (with GEMINI_API_KEY) or "anthropic"; empty = demo answers
       - key: ANTHROPIC_API_KEY
         sync: false                  # optional; only for AI_PROVIDER=anthropic
       - key: GEMINI_MODEL
@@ -42,7 +42,7 @@ services:
       - key: LOCATION_RETENTION_DAYS
         value: "90"                  # saved farmer locations not refreshed for this long are cleared
       - key: IMAGE_PROVIDER
-        value: none                  # "openai" or "gemini" once a key below is set
+        sync: false                  # set in the Render dashboard: "openai" or "gemini"; empty = AI pictures off
       - key: OPENAI_API_KEY
         sync: false                  # optional; only for AI pictures of storage designs
       - key: GEMINI_API_KEY
