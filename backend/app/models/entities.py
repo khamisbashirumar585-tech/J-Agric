@@ -352,6 +352,9 @@ class CropCase(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     cause_key: Mapped[str] = mapped_column(String(120), index=True)
     cause_name: Mapped[str] = mapped_column(String(200))
     source: Mapped[str] = mapped_column(String(30))
+    # The reporting farmer's position when they reported, rounded to about 1 km so a field map cannot point at one farm.
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
 
     __table_args__ = (Index("ix_crop_cases_lga_cause_created", "lga_id", "cause_key", "created_at"),)
 

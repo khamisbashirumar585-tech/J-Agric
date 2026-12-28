@@ -21,6 +21,7 @@ import {
   Sprout,
   Stethoscope,
   Store,
+  Map as MapIcon,
   Sun,
   UserRound,
   Users,
@@ -129,6 +130,7 @@ export default function PublicLayout() {
     }
     const list: NavItem[] = [home];
     if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
+    list.push({ to: "/admin/map", label: "Field map", icon: MapIcon });
     list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
     if (isAdmin) list.push({ to: "/admin/verification", label: "Verification", icon: ShieldCheck });
     if (isAdmin) list.push({ to: "/admin/id-cards", label: "ID cards", icon: IdCard });

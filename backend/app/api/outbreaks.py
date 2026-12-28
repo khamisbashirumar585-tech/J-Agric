@@ -31,6 +31,23 @@ def cause_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", head.lower()).strip()[:120]
 
 
+def coarse(lat: float | None, lng: float | None, places: int) -> tuple[float | None, float | None]:
+    """Round a position (2 places is about 1 km) so a map shows an area, never one farm."""
+    if lat is None or lng is None:
+        return None, None
+    return round(lat, places), round(lng, places)
+
+
+def _staff_lga_scope(db: Session, user: User) -> UUID | None:
+    """The single LGA this staff member covers, or None for state level (all LGAs). Raises if they have none."""
+    if user.role in STATE_LEVEL:
+        return None
+    lga_id = user.managed_lga_id if user.role == UserRole.LGA_ADMIN else (officer_profile(db, user).lga_id if officer_profile(db, user) else None)
+    if lga_id is None:
+        raise HTTPException(status_code=403, detail="Your account is not linked to an LGA yet.")
+    return lga_id
+
+
 def farmer_lga(db: Session, user: User) -> UUID | None:
     profile = db.scalar(select(FarmerProfile).where(FarmerProfile.user_id == user.id))
     return profile.lga_id if profile else None
@@ -45,14 +62,17 @@ def _staff_to_notify(db: Session, lga_id: UUID) -> list[User]:
 
 def record_case(db: Session, user: User, crop_text: str, cause_name: str, source: str) -> OutbreakAlert | None:
     """Store a reported problem and raise or update an alert if enough different farmers report it. Caller commits."""
-    lga_id = farmer_lga(db, user)
+    profile = db.scalar(select(FarmerProfile).where(FarmerProfile.user_id == user.id))
+    lga_id = profile.lga_id if profile else None
     key = cause_key(cause_name)
     if lga_id is None or not key:
         return None
     now = datetime.now(timezone.utc)
+    lat, lng = coarse(profile.latitude, profile.longitude, 2)
     # created_at is set here (not by the database) so it compares exactly with resolved_at, even on SQLite's 1-second clock
     db.add(CropCase(user_id=user.id, lga_id=lga_id, crop_text=(crop_text or "not stated")[:100], cause_key=key,
-                    cause_name=cause_name.strip()[:200], source=source, created_at=now))
+                    cause_name=cause_name.strip()[:200], source=source, created_at=now,
+                    latitude=lat, longitude=lng))
     db.flush()
 
     since = now - timedelta(days=settings.outbreak_window_days)
@@ -133,6 +153,40 @@ def list_alerts(status_filter: Literal["open", "resolved", "all"] = "open", db: 
     names = {l.id: l.name for l in db.scalars(select(LocalGovernmentArea))}
     return {"alerts": [_alert_out(a, names) for a in db.scalars(query.limit(200))], "note": NOT_A_DIAGNOSIS,
             "threshold": settings.outbreak_min_farmers, "window_days": settings.outbreak_window_days}
+
+
+@router.get("/map")
+def field_map(lga_id: UUID | None = None, db: Session = Depends(get_db), user: User = Depends(require_roles(*STAFF_ROLES))):
+    """Points for the staff field map. Nothing here names a farmer: reports sit at about 1 km, and farmers are only
+    counted in 5 km squares."""
+    own = _staff_lga_scope(db, user)
+    scope = own or lga_id  # state level may narrow to one LGA; everyone else is fixed to their own
+    since = datetime.now(timezone.utc) - timedelta(days=settings.outbreak_window_days)
+    names = {l.id: l.name for l in db.scalars(select(LocalGovernmentArea))}
+
+    cases = select(CropCase).where(CropCase.created_at >= since, CropCase.latitude.is_not(None)).order_by(CropCase.created_at.desc()).limit(500)
+    alerts = select(OutbreakAlert).where(OutbreakAlert.status == "open")
+    farmers = select(FarmerProfile.latitude, FarmerProfile.longitude).where(FarmerProfile.latitude.is_not(None), FarmerProfile.longitude.is_not(None))
+    if scope is not None:
+        cases, alerts, farmers = (q.where(c == scope) for q, c in ((cases, CropCase.lga_id), (alerts, OutbreakAlert.lga_id), (farmers, FarmerProfile.lga_id)))
+
+    open_keys = {(a.lga_id, a.cause_key): a for a in db.scalars(alerts)}
+    reports = [{
+        "lat": c.latitude, "lng": c.longitude, "cause_name": c.cause_name, "crop_text": c.crop_text, "lga_name": names.get(c.lga_id, ""),
+        "reported_at": c.created_at, "in_open_alert": (c.lga_id, c.cause_key) in open_keys,
+    } for c in db.scalars(cases)]
+
+    squares: dict[tuple[float, float], int] = {}
+    for lat, lng in db.execute(farmers.limit(20000)):
+        cell = (round(round(lat / 0.05) * 0.05, 2), round(round(lng / 0.05) * 0.05, 2))
+        squares[cell] = squares.get(cell, 0) + 1
+    return {
+        "reports": reports,
+        "farmer_squares": [{"lat": k[0], "lng": k[1], "farmers": v} for k, v in squares.items()],
+        "open_alerts": [{"lga_name": names.get(a.lga_id, ""), "cause_name": a.cause_name, "farmers": a.farmers} for a in open_keys.values()],
+        "window_days": settings.outbreak_window_days,
+        "note": "Report points are rounded to about 1 km and farmer squares are about 5 km wide. No names or phone numbers are shown here. " + NOT_A_DIAGNOSIS,
+    }
 
 
 @router.get("/nearby")

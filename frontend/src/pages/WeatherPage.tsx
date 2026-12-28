@@ -9,7 +9,7 @@ import { useT } from "../lib/i18n";
 import { formatDate } from "../lib/types";
 
 type Day = { date: string; temp_max_c: number | null; temp_min_c: number | null; rain_mm: number | null; rain_chance_pct: number | null; wind_kmh: number | null };
-type Forecast = { lga_id: string; lga_name: string; days: Day[]; advice: { level: string; text: string }[]; location_note: string; stale: boolean; disclaimer: string };
+type Forecast = { lga_id: string; lga_name: string; days: Day[]; advice: { level: string; text: string }[]; based_on?: "your_location" | "lga"; location_note: string; stale: boolean; disclaimer: string };
 type Plan = { summary: string; this_week: string[]; demo_mode: boolean; disclaimer: string };
 
 export default function WeatherPage() {
@@ -50,11 +50,11 @@ export default function WeatherPage() {
         <div>
           <p className="eyebrow">{t("Weather")}</p>
           <h1>{t("Weather and planting advice")}</h1>
-          <p className="muted">{t("A 7-day forecast for your Local Government Area, with advice for farm work.")}</p>
+          <p className="muted">{t("A 7-day forecast for your area, with advice for farm work.")}</p>
         </div>
         <label className="inline-select">{t("Area")}
           <select value={lgaId} onChange={(event) => setLgaId(event.target.value)}>
-            <option value="">{t("My own LGA")}</option>
+            <option value="">{user?.role === "farmer" ? t("Where I am") : t("My own LGA")}</option>
             {lgas.map((lga) => <option key={lga.id} value={lga.id}>{lga.name}</option>)}
           </select>
         </label>
@@ -65,6 +65,7 @@ export default function WeatherPage() {
       {data && (
         <>
           <h2>{data.lga_name}</h2>
+          {data.based_on === "your_location" && <Alert kind="info">{t("This forecast is for where your phone is, using the location you shared (rounded to about 1 km).")}</Alert>}
           {data.location_note && <Alert kind="info">{data.location_note}</Alert>}
           {data.stale && <Alert kind="info">{t("The weather service could not be reached, so an earlier forecast is shown.")}</Alert>}
           <div className="weather-days">

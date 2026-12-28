@@ -17,7 +17,7 @@ from app.core.ai import AGRICULTURAL_SYSTEM_PROMPT, AIUnavailableError, get_ai_p
 from app.core.ai_quota import use_ai_tool
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import FarmerProfile, LocalGovernmentArea, User
+from app.models.entities import FarmerProfile, LocalGovernmentArea, User, UserRole
 
 logger = logging.getLogger("jagric.weather")
 router = APIRouter(prefix="/weather", tags=["Weather"])
@@ -110,14 +110,27 @@ def _resolve_lga(db: Session, user: User, lga_id: UUID | None) -> LocalGovernmen
     return lga
 
 
+def _own_position(db: Session, user: User) -> tuple[float, float] | None:
+    """A farmer's own saved position, rounded to about 1 km. Only this rounded value is ever sent to the weather service."""
+    profile = db.scalar(select(FarmerProfile).where(FarmerProfile.user_id == user.id))
+    if profile is None or profile.latitude is None or profile.longitude is None:
+        return None
+    return round(profile.latitude, 2), round(profile.longitude, 2)
+
+
 @router.get("/forecast")
 def forecast(lga_id: UUID | None = Query(default=None), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    # A farmer who did not pick another area gets the forecast for where their phone is, not the middle of their LGA.
+    own = _own_position(db, user) if lga_id is None and user.role == UserRole.FARMER else None
     lga = _resolve_lga(db, user, lga_id)
-    key = str(lga.id)
+    key = f"pos:{own[0]},{own[1]}" if own else str(lga.id)
     cached = _cache.get(key)
     if cached and time.time() - cached[0] < settings.weather_cache_minutes * 60:
         return cached[1]
-    lat, lon, exact = locate(lga.name)
+    if own:
+        (lat, lon), exact = own, True
+    else:
+        lat, lon, exact = locate(lga.name)
     try:
         days = build_days(fetch_forecast(lat, lon))
     except Exception as error:
@@ -128,7 +141,8 @@ def forecast(lga_id: UUID | None = Query(default=None), db: Session = Depends(ge
     if not days:
         raise HTTPException(status_code=503, detail="The weather service returned no forecast. Please try again later.")
     result = {
-        "lga_id": key, "lga_name": lga.name, "days": days, "advice": advice_for(days),
+        "lga_id": str(lga.id), "lga_name": lga.name, "days": days, "advice": advice_for(days),
+        "based_on": "your_location" if own else "lga",
         "location_note": "" if exact else f"Exact location of {lga.name} was not found, so the forecast for Dutse is shown.",
         "source": "Open-Meteo", "stale": False, "disclaimer": DISCLAIMER,
     }

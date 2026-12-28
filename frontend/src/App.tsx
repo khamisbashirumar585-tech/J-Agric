@@ -36,6 +36,7 @@ const WeatherPage = lazy(() => import("./pages/WeatherPage"));
 const MarketsPage = lazy(() => import("./pages/MarketsPage"));
 const InputsPage = lazy(() => import("./pages/InputsPage"));
 const OperationsPage = lazy(() => import("./pages/OperationsPage"));
+const FieldMapPage = lazy(() => import("./pages/FieldMapPage"));
 
 function NotFound() {
   return (
@@ -75,6 +76,7 @@ export default function App() {
               <Route path="/weather" element={<WeatherPage />} />
               <Route path="/markets" element={<MarketsPage />} />
               <Route path="/inputs" element={<InputsPage />} />
+              <Route path="/admin/map" element={<RequireRole roles={["extension_officer", "lga_admin", "state_admin", "super_admin"]}><FieldMapPage /></RequireRole>} />
               <Route path="/admin/operations" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><OperationsPage /></RequireRole>} />
               <Route path="/programmes" element={<ProgrammesPage />} />
               <Route path="/dashboard" element={<RequireRole roles={["farmer"]}><FarmerDashboardPage /></RequireRole>} />
