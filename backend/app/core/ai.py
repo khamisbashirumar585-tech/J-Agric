@@ -223,8 +223,11 @@ class GeminiProvider(AIProvider):
 
     def __init__(self, api_key: str, model: str, fallback_model: str = "") -> None:
         self.api_key = api_key
-        self.model = model.strip() or "gemini-3.6-flash"
+        self.model = model.strip() or "gemini-3.8-flash"
         self.fallback_model = fallback_model.strip()
+        # GEMINI_FALLBACK_MODEL may name several backups, separated by commas. Each is tried in turn.
+        chain = [self.model, *[name.strip() for name in self.fallback_model.split(",")]]
+        self.models = list(dict.fromkeys(name for name in chain if name))
         self.used_model = ""  # the model that actually answered the last call (the main one or the fallback)
 
     def _why(self, response: httpx.Response) -> str:
@@ -275,43 +278,52 @@ class GeminiProvider(AIProvider):
             config["thinkingConfig"] = {"thinkingLevel": "low"}
         return {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": config}
 
-    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2) -> str:
+    # Statuses that mean "this model cannot help right now, another one may": not available to the key (404),
+    # out of allowance (429) or overloaded / down at Google (500, 502, 503, 504).
+    SKIP_MODEL_STATUSES = (404, 429, 500, 502, 503, 504)
+
+    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2, budget: float = 85.0) -> str:
+        """Ask the main model, then each backup in turn. `budget` is the most seconds the whole call may take
+        (Render drops a request after about 100 seconds)."""
         if not self.api_key:
             raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
-        models = [self.model]
-        if self.fallback_model and self.fallback_model != self.model:
-            models.append(self.fallback_model)
-
+        started = time.monotonic()
+        models = self.models
+        reasons: list[str] = []
         response = None
-        failure: AIUnavailableError | None = None
-        model = self.model
+        model = models[0]
         for index, model in enumerate(models):
             has_next = index + 1 < len(models)
+            left = budget - (time.monotonic() - started)
+            if left < 3 and reasons:
+                break
+            each = max(3.0, min(timeout, left / attempts))
             try:
-                response = self._post(model, self._body(model, system, contents, max_tokens, True), timeout, attempts)
+                response = self._post(model, self._body(model, system, contents, max_tokens, True), each, attempts)
                 if response.status_code == 400 and "thinking" in response.text.lower():
                     # This model does not accept the thinking setting: ask again without it.
-                    response = self._post(model, self._body(model, system, contents, max_tokens, False), timeout, attempts)
+                    response = self._post(model, self._body(model, system, contents, max_tokens, False), each, attempts)
             except AIUnavailableError as error:
-                # Google did not answer in time (or could not be reached): the backup model may be faster.
-                failure = error
+                # Google did not answer in time (or could not be reached): another model may be faster.
                 response = None
+                reasons.append(f"{model}: {error.detail or str(error)}")
                 if has_next:
                     logger.warning("Gemini model %s did not answer; trying %s", model, models[index + 1])
                     continue
-                raise
-            failure = None
-            # 404 means this key cannot use that model name (renamed, retired or not open to the account).
-            if response.status_code == 404 and has_next:
-                logger.warning("Gemini model %s is not available; trying %s", model, models[index + 1])
-                continue
+                break
+            if response.status_code in self.SKIP_MODEL_STATUSES:
+                reasons.append(f"{model}: {self._why(response)}")
+                if has_next:
+                    logger.warning("Gemini model %s gave HTTP %s; trying %s", model, response.status_code, models[index + 1])
+                    continue
             break
+
         if response is None:
-            raise failure or AIUnavailableError("The AI assistant did not answer. Please try again in a moment.")
+            raise AIUnavailableError("The AI assistant did not answer. Please try again in a moment.", " | ".join(reasons))
 
         if response.status_code != 200:
             logger.error("Gemini request failed: HTTP %s %s", response.status_code, response.text[:300])
-            why = self._why(response)
+            why = " | ".join(reasons) if len(reasons) > 1 else self._why(response)
             if response.status_code in (401, 403) or (response.status_code == 400 and "API key" in response.text):
                 raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.", why)
             if response.status_code == 404:
@@ -389,12 +401,12 @@ class GeminiProvider(AIProvider):
             + self.CHAT_SUFFIX
             + (PHOTO_RULES if image is not None else "")
         )
-        return self._complete(system, turns, max_tokens=2048, timeout=45.0)
+        return self._complete(system, turns, max_tokens=2048, timeout=45.0, budget=80.0)
 
     def probe(self, question: str, language: str) -> str:
         """One quick test question for the owner's AI check: a single attempt per model, so it ends in well under a minute."""
         system = f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}. Keep it to one or two sentences."
-        return self._complete(system, [{"role": "user", "parts": [{"text": question}]}], max_tokens=1024, timeout=20.0, attempts=1)
+        return self._complete(system, [{"role": "user", "parts": [{"text": question}]}], max_tokens=1024, timeout=15.0, attempts=1, budget=38.0)
 
     def generate(
         self,
@@ -409,7 +421,7 @@ class GeminiProvider(AIProvider):
             parts.append({"inlineData": {"mimeType": media_type, "data": base64.b64encode(data).decode()}})
         parts.append({"text": prompt})
         # Gemini counts its thinking tokens against the limit, so leave room for them.
-        return self._complete(system, [{"role": "user", "parts": parts}], max_tokens=min(max(max_tokens * 2, 3000), 8192), timeout=60.0)
+        return self._complete(system, [{"role": "user", "parts": parts}], max_tokens=min(max(max_tokens * 2, 3000), 8192), timeout=60.0, budget=90.0)
 
 
 def parse_json_object(text: str) -> dict:

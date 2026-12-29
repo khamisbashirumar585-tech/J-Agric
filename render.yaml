@@ -30,7 +30,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false                  # optional; only for AI_PROVIDER=anthropic
       - key: GEMINI_MODEL
-        value: gemini-3.6-flash      # change if Google renames or retires it
+        value: gemini-3.8-flash      # change if Google renames or retires it; backups are GEMINI_FALLBACK_MODEL
       - key: REQUIRE_FARMER_IDENTITY
         value: "true"                # new farmers must give a NIN and a face photo
       - key: REQUIRE_FARMER_LOCATION

@@ -126,6 +126,7 @@ export default function AiCheckPage() {
                 <li className="advice-info">"API key not valid" or status 400/403: copy the key again from Google AI Studio into GEMINI_API_KEY in Render, with no spaces, then save.</li>
                 <li className="advice-info">Status 404 or "model not found": set GEMINI_MODEL to a model your key can use. Tap "Show models my key can use" below to see the exact names.</li>
                 <li className="advice-info">"ReadTimeout" (no answer in time): the model is slow. Set GEMINI_MODEL to a faster one, such as a "flash" or "flash-lite" model from the list below.</li>
+                <li className="advice-info">Status 503 "high demand": Google's model is overloaded for a moment. The app already tries the backup models; if every one says 503, wait a minute and test again.</li>
                 <li className="advice-info">Status 429: you have used your free allowance for now. Wait a few minutes, or enable billing in Google AI Studio.</li>
               </ul>
             </div>
@@ -180,6 +181,12 @@ export default function AiCheckPage() {
             {picture.ok && <small className="muted">{(picture.ms / 1000).toFixed(1)} s{picture.model ? `, ${picture.model}` : ""}</small>}
             {!picture.ok && picture.problem && <p>{picture.problem}</p>}
             {!picture.ok && picture.technical && <p className="muted"><strong>Reason from the image service:</strong> {picture.technical}</p>}
+            {!picture.ok && /HTTP 401/.test(picture.technical) && (
+              <ul className="advice-list">
+                <li className="advice-info">The key was refused. In Render, check that the key saved for this service is the right one: an OpenAI key starts with <code>sk-</code>, a Google key starts with <code>AIza</code>. Copy it again with no spaces or quotes, save, and wait for the redeploy.</li>
+                <li className="advice-info">If you meant to use Google for pictures, set IMAGE_PROVIDER to gemini instead.</li>
+              </ul>
+            )}
             {!picture.ok && /429|quota/i.test(picture.technical) && (
               <ul className="advice-list">
                 <li className="advice-info">Google's free plan usually has no allowance for picture models. Turn on billing for your key in Google AI Studio (pictures cost a few cents each), then test again.</li>

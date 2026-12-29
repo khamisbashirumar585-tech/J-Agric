@@ -417,3 +417,53 @@ def test_models_list_is_state_level_only_and_filters_to_gemini_generators(monkey
         403, json={"error": {"message": "denied SECRET-TEST-KEY"}}, request=httpx.Request("GET", url)))
     bad = client.get("/ai/models", headers=_staff(UserRole.SUPER_ADMIN)).json()
     assert bad["ok"] is False and "HTTP 403" in bad["technical"] and "SECRET-TEST-KEY" not in str(bad)
+
+
+def test_overloaded_main_model_503_falls_through_the_backup_chain(monkeypatch) -> None:
+    urls = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        model = url.split("/models/")[1].split(":")[0]
+        urls.append(model)
+        if model in ("gemini-a", "gemini-b"):
+            return httpx.Response(503, json={"error": {"message": "This model is currently experiencing high demand."}}, request=httpx.Request("POST", url))
+        return httpx.Response(200, json=answer("Third model answered."), request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    gemini = GeminiProvider("test-key", "gemini-a", "gemini-b, gemini-c, gemini-a")
+    assert gemini.models == ["gemini-a", "gemini-b", "gemini-c"]
+    assert gemini.probe("hi", "en") == "Third model answered."
+    assert urls == ["gemini-a", "gemini-b", "gemini-c"] and gemini.used_model == "gemini-c"
+
+    # When every model is overloaded the owner sees each model's reason, and no key.
+    monkeypatch.setattr(ai.httpx, "post", lambda url, headers=None, json=None, timeout=None: httpx.Response(
+        503, json={"error": {"message": "high demand test-key"}}, request=httpx.Request("POST", url)))
+    with pytest.raises(AIUnavailableError) as caught:
+        GeminiProvider("test-key", "gemini-a", "gemini-b").probe("hi", "en")
+    assert "gemini-a: HTTP 503" in caught.value.detail and "gemini-b: HTTP 503" in caught.value.detail and "test-key" not in caught.value.detail
+    assert "busy right now" in str(caught.value)
+
+
+def test_a_quota_error_on_one_model_tries_the_next_but_a_bad_key_does_not(monkeypatch) -> None:
+    fake = FakeGemini((429, {"error": {"message": "quota"}}), (200, answer("Next model.")))
+    assert provider(fake, monkeypatch, model="gemini-a", fallback="gemini-b").reply("hi", [], "en") == "Next model."
+    bad = FakeGemini((403, {"error": {"message": "denied"}}), (200, answer("never")))
+    with pytest.raises(AIUnavailableError, match="not set up correctly"):
+        provider(bad, monkeypatch, model="gemini-a", fallback="gemini-b").reply("hi", [], "en")
+    assert len(bad.calls) == 1
+
+
+def test_the_whole_call_stays_inside_its_time_budget(monkeypatch) -> None:
+    clock = {"now": 0.0}
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock["now"])
+    seen = []
+
+    def slow(url, headers=None, json=None, timeout=None):
+        seen.append(round(timeout, 1))
+        clock["now"] += timeout
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr(ai.httpx, "post", slow)
+    with pytest.raises(AIUnavailableError):
+        GeminiProvider("test-key", "gemini-a", "gemini-b,gemini-c").probe("hi", "en")
+    assert clock["now"] <= 38.5 and seen[0] == 15.0
