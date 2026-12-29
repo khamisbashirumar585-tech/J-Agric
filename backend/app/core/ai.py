@@ -1,9 +1,11 @@
 import base64
 import json
 import logging
+import queue
 import re
 import time
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -282,56 +284,15 @@ class GeminiProvider(AIProvider):
     # out of allowance (429) or overloaded / down at Google (500, 502, 503, 504).
     SKIP_MODEL_STATUSES = (404, 429, 500, 502, 503, 504)
 
-    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2, budget: float = 85.0) -> str:
-        """Ask the main model, then each backup in turn. `budget` is the most seconds the whole call may take
-        (Render drops a request after about 100 seconds)."""
-        if not self.api_key:
-            raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
-        started = time.monotonic()
-        models = self.models
-        reasons: list[str] = []
-        response = None
-        model = models[0]
-        for index, model in enumerate(models):
-            has_next = index + 1 < len(models)
-            left = budget - (time.monotonic() - started)
-            if left < 3 and reasons:
-                break
-            each = max(3.0, min(timeout, left / attempts))
-            try:
-                response = self._post(model, self._body(model, system, contents, max_tokens, True), each, attempts)
-                if response.status_code == 400 and "thinking" in response.text.lower():
-                    # This model does not accept the thinking setting: ask again without it.
-                    response = self._post(model, self._body(model, system, contents, max_tokens, False), each, attempts)
-            except AIUnavailableError as error:
-                # Google did not answer in time (or could not be reached): another model may be faster.
-                response = None
-                reasons.append(f"{model}: {error.detail or str(error)}")
-                if has_next:
-                    logger.warning("Gemini model %s did not answer; trying %s", model, models[index + 1])
-                    continue
-                break
-            if response.status_code in self.SKIP_MODEL_STATUSES:
-                reasons.append(f"{model}: {self._why(response)}")
-                if has_next:
-                    logger.warning("Gemini model %s gave HTTP %s; trying %s", model, response.status_code, models[index + 1])
-                    continue
-            break
+    def _ask_one(self, model: str, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int) -> httpx.Response:
+        """One model, with the low thinking level (and a second ask without it if the model refuses that setting)."""
+        response = self._post(model, self._body(model, system, contents, max_tokens, True), timeout, attempts)
+        if response.status_code == 400 and "thinking" in response.text.lower():
+            response = self._post(model, self._body(model, system, contents, max_tokens, False), timeout, attempts)
+        return response
 
-        if response is None:
-            raise AIUnavailableError("The AI assistant did not answer. Please try again in a moment.", " | ".join(reasons))
-
-        if response.status_code != 200:
-            logger.error("Gemini request failed: HTTP %s %s", response.status_code, response.text[:300])
-            why = " | ".join(reasons) if len(reasons) > 1 else self._why(response)
-            if response.status_code in (401, 403) or (response.status_code == 400 and "API key" in response.text):
-                raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.", why)
-            if response.status_code == 404:
-                raise AIUnavailableError("The AI model is not available. Please tell the site owner.", why)
-            if response.status_code == 429:
-                raise AIUnavailableError("The AI assistant is busy right now. Please try again in a few minutes.", why)
-            raise AIUnavailableError("The AI assistant is busy right now. Please try again in a moment.", why)
-
+    @staticmethod
+    def _read_text(response: httpx.Response) -> str:
         try:
             data = response.json()
             if (data.get("promptFeedback") or {}).get("blockReason"):
@@ -345,10 +306,87 @@ class GeminiProvider(AIProvider):
                     break
         except (ValueError, AttributeError, TypeError) as error:
             raise AIUnavailableError("The AI sent an answer we could not read. Please try again.") from error
-        if not text:
-            raise AIUnavailableError("The AI assistant did not return an answer. Please rephrase your question.")
-        self.used_model = model
         return text
+
+    def _complete(
+        self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2, budget: float = 85.0, stagger: float = 8.0
+    ) -> str:
+        """Ask the main model; if it fails or has not answered after `stagger` seconds, also ask the next model
+        while the first is still thinking. The first real answer wins. `budget` is the most seconds the whole
+        call may take (Render drops a request after about 100 seconds)."""
+        if not self.api_key:
+            raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
+        started = time.monotonic()
+        models = self.models
+        results: queue.Queue = queue.Queue()
+        pool = ThreadPoolExecutor(max_workers=len(models))
+
+        def work(model: str) -> None:
+            left = budget - (time.monotonic() - started)
+            try:
+                results.put((model, self._ask_one(model, system, contents, max_tokens, max(2.0, min(timeout, left)), attempts), None))
+            except AIUnavailableError as error:
+                results.put((model, None, error))
+            except Exception as error:  # never leave the waiting side hanging
+                logger.exception("Gemini worker failed")
+                results.put((model, None, AIUnavailableError("The AI assistant did not answer.", error.__class__.__name__)))
+
+        reasons: list[str] = []
+        last_response: httpx.Response | None = None
+        empty_answer = False
+        launched = finished = 0
+        try:
+            while True:
+                if launched == finished and launched < len(models):
+                    pool.submit(work, models[launched])
+                    launched += 1
+                left = budget - (time.monotonic() - started)
+                if launched == finished or left <= 0:
+                    break
+                wait = min(stagger, left) if launched < len(models) else left
+                try:
+                    model, response, error = results.get(timeout=wait)
+                except queue.Empty:
+                    if launched < len(models) and budget - (time.monotonic() - started) > 2:
+                        logger.warning("Gemini model %s is slow; also asking %s", models[launched - 1], models[launched])
+                        pool.submit(work, models[launched])
+                        launched += 1
+                        continue
+                    break
+                finished += 1
+                if error is not None:
+                    reasons.append(f"{model}: {error.detail or str(error)}")
+                    continue
+                if response.status_code == 200:
+                    text = self._read_text(response)
+                    if text:
+                        self.used_model = model
+                        return text
+                    empty_answer = True
+                    reasons.append(f"{model}: answered with no text")
+                    continue
+                last_response = response
+                reasons.append(f"{model}: {self._why(response)}")
+                if response.status_code not in self.SKIP_MODEL_STATUSES:
+                    break  # a bad key or a bad request will fail the same way on every model
+        finally:
+            pool.shutdown(wait=False)
+
+        detail = " | ".join(reasons) or "No model answered in time."
+        if last_response is not None:
+            status = last_response.status_code
+            logger.error("Gemini request failed: HTTP %s %s", status, last_response.text[:300])
+            if status in (401, 403) or (status == 400 and "API key" in last_response.text):
+                raise AIUnavailableError("The AI assistant is not set up correctly. Please tell the site owner.", detail)
+            if status == 404 and len(reasons) == finished:
+                raise AIUnavailableError("The AI model is not available. Please tell the site owner.", detail)
+            if status == 429:
+                raise AIUnavailableError("The AI assistant is busy right now. Please try again in a few minutes.", detail)
+        if empty_answer and not last_response:
+            raise AIUnavailableError("The AI assistant did not return an answer. Please rephrase your question.", detail)
+        if last_response is None:
+            raise AIUnavailableError("The AI assistant did not answer. Please try again in a moment.", detail)
+        raise AIUnavailableError("The AI assistant is busy right now. Please try again in a moment.", detail)
 
     def list_models(self, timeout: float = 15.0) -> list[dict]:
         """The models this key may use, for the owner's AI check. Raises AIUnavailableError with Google's reason."""
@@ -401,12 +439,12 @@ class GeminiProvider(AIProvider):
             + self.CHAT_SUFFIX
             + (PHOTO_RULES if image is not None else "")
         )
-        return self._complete(system, turns, max_tokens=2048, timeout=45.0, budget=80.0)
+        return self._complete(system, turns, max_tokens=2048, timeout=45.0, budget=80.0, stagger=10.0)
 
     def probe(self, question: str, language: str) -> str:
         """One quick test question for the owner's AI check: a single attempt per model, so it ends in well under a minute."""
         system = f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}. Keep it to one or two sentences."
-        return self._complete(system, [{"role": "user", "parts": [{"text": question}]}], max_tokens=1024, timeout=15.0, attempts=1, budget=38.0)
+        return self._complete(system, [{"role": "user", "parts": [{"text": question}]}], max_tokens=1024, timeout=35.0, attempts=1, budget=38.0, stagger=6.0)
 
     def generate(
         self,
@@ -421,7 +459,7 @@ class GeminiProvider(AIProvider):
             parts.append({"inlineData": {"mimeType": media_type, "data": base64.b64encode(data).decode()}})
         parts.append({"text": prompt})
         # Gemini counts its thinking tokens against the limit, so leave room for them.
-        return self._complete(system, [{"role": "user", "parts": parts}], max_tokens=min(max(max_tokens * 2, 3000), 8192), timeout=60.0, budget=90.0)
+        return self._complete(system, [{"role": "user", "parts": parts}], max_tokens=min(max(max_tokens * 2, 3000), 8192), timeout=60.0, budget=90.0, stagger=15.0)
 
 
 def parse_json_object(text: str) -> dict:

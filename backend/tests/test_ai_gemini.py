@@ -453,17 +453,35 @@ def test_a_quota_error_on_one_model_tries_the_next_but_a_bad_key_does_not(monkey
     assert len(bad.calls) == 1
 
 
-def test_the_whole_call_stays_inside_its_time_budget(monkeypatch) -> None:
-    clock = {"now": 0.0}
-    monkeypatch.setattr(ai.time, "monotonic", lambda: clock["now"])
-    seen = []
+def test_a_slow_model_is_raced_by_the_next_one_and_the_whole_call_stays_in_budget(monkeypatch) -> None:
+    import threading
+    import time as real_time
 
-    def slow(url, headers=None, json=None, timeout=None):
-        seen.append(round(timeout, 1))
-        clock["now"] += timeout
-        raise httpx.ReadTimeout("slow")
+    started = {}
 
-    monkeypatch.setattr(ai.httpx, "post", slow)
+    def post(url, headers=None, json=None, timeout=None):
+        model = url.split("/models/")[1].split(":")[0]
+        started[model] = real_time.monotonic()
+        if model == "gemini-a":
+            threading.Event().wait(1.5)  # the main model hangs
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200, json=answer("Quick backup."), request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    gemini = GeminiProvider("test-key", "gemini-a", "gemini-b")
+    begun = real_time.monotonic()
+    assert gemini._complete("s", [{"role": "user", "parts": [{"text": "hi"}]}], 100, timeout=5.0, attempts=1, budget=3.0, stagger=0.2) == "Quick backup."
+    assert real_time.monotonic() - begun < 1.0 and gemini.used_model == "gemini-b"   # did not wait for the hanging model
+    assert 0.15 < started["gemini-b"] - started["gemini-a"] < 0.6                     # asked while the first was still going
+
+
+def test_when_every_model_hangs_the_call_ends_at_its_budget(monkeypatch) -> None:
+    import threading
+    import time as real_time
+
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: threading.Event().wait(2.0) or (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    gemini = GeminiProvider("test-key", "gemini-a", "gemini-b,gemini-c")
+    begun = real_time.monotonic()
     with pytest.raises(AIUnavailableError):
-        GeminiProvider("test-key", "gemini-a", "gemini-b,gemini-c").probe("hi", "en")
-    assert clock["now"] <= 38.5 and seen[0] == 15.0
+        gemini._complete("s", [{"role": "user", "parts": [{"text": "hi"}]}], 100, timeout=5.0, attempts=1, budget=0.8, stagger=0.2)
+    assert real_time.monotonic() - begun < 1.5
