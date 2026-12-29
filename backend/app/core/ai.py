@@ -236,9 +236,9 @@ class GeminiProvider(AIProvider):
 
     # -- request plumbing -------------------------------------------------------------------------
 
-    def _post(self, model: str, body: dict, timeout: float) -> httpx.Response:
+    def _post(self, model: str, body: dict, timeout: float, attempts: int = 2) -> httpx.Response:
         last_error: httpx.HTTPError | None = None
-        for attempt in range(2):
+        for attempt in range(attempts):
             try:
                 response = httpx.post(
                     self.endpoint.format(model=model),
@@ -250,18 +250,18 @@ class GeminiProvider(AIProvider):
                 last_error = error
                 logger.error("Gemini request failed: %s", error.__class__.__name__)
             else:
-                if response.status_code in (500, 503) and attempt == 0:
+                if response.status_code in (500, 503) and attempt + 1 < attempts:
                     time.sleep(1.5)
                     continue
                 return response
-            if attempt == 0:
+            if attempt + 1 < attempts:
                 time.sleep(1.5)
         raise AIUnavailableError(
             "The AI assistant did not answer. Please try again in a moment.",
             f"Network problem: {last_error.__class__.__name__ if last_error else 'unknown'}",
         ) from last_error
 
-    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float) -> str:
+    def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2) -> str:
         if not self.api_key:
             raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
         body = {
@@ -275,7 +275,7 @@ class GeminiProvider(AIProvider):
 
         response = None
         for index, model in enumerate(models):
-            response = self._post(model, body, timeout)
+            response = self._post(model, body, timeout, attempts)
             # 404 means this key cannot use that model name (renamed, retired or not open to the account).
             if response.status_code == 404 and index + 1 < len(models):
                 logger.warning("Gemini model %s is not available; trying %s", model, models[index + 1])
@@ -337,6 +337,11 @@ class GeminiProvider(AIProvider):
             + (PHOTO_RULES if image is not None else "")
         )
         return self._complete(system, turns, max_tokens=2048, timeout=45.0)
+
+    def probe(self, question: str, language: str) -> str:
+        """One quick test question for the owner's AI check: a single attempt per model, so it ends in well under a minute."""
+        system = f"{AGRICULTURAL_SYSTEM_PROMPT}\n\nReply in {'Hausa' if language == 'ha' else 'English'}. Keep it to one or two sentences."
+        return self._complete(system, [{"role": "user", "parts": [{"text": question}]}], max_tokens=1024, timeout=20.0, attempts=1)
 
     def generate(
         self,

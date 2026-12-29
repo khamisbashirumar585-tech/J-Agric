@@ -4,6 +4,7 @@ import { Alert, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 
 type Test = { name: string; ok: boolean; ms: number; model_used: string; answer: string; problem: string; technical: string };
+type PictureCheck = { ok: boolean; summary: string; image_provider: string; model: string; ms: number; problem: string; technical: string; preview: string };
 type Check = {
   provider: string; model: string; fallback_model: string; key_present: boolean; key_name: string;
   image_provider: string; image_key_present: boolean; tests: Test[]; summary: string;
@@ -11,20 +12,49 @@ type Check = {
 
 const yes = (value: boolean) => (value ? "Yes" : "No");
 
+/** Stops waiting after a while, so the page never spins for ever (a sleeping or restarting free server can take a minute). */
+function withLimit<T>(promise: Promise<T>, seconds: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new Error("The server did not answer in time. If it was asleep or restarting, wait a minute and tap the button again.")),
+      seconds * 1000,
+    );
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (reason) => { window.clearTimeout(timer); reject(reason); },
+    );
+  });
+}
+
 export default function AiCheckPage() {
   const [result, setResult] = useState<Check | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [picture, setPicture] = useState<PictureCheck | null>(null);
+  const [pictureLoading, setPictureLoading] = useState(false);
+  const [pictureError, setPictureError] = useState("");
 
   async function run() {
     setLoading(true);
     setError("");
     try {
-      setResult(await api.post<Check>("/ai/check"));
+      setResult(await withLimit(api.post<Check>("/ai/check"), 70));
     } catch (caught) {
       setError(errorMessage(caught, "The check could not run."));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function runPicture() {
+    setPictureLoading(true);
+    setPictureError("");
+    try {
+      setPicture(await withLimit(api.post<PictureCheck>("/ai/check-image"), 80));
+    } catch (caught) {
+      setPictureError(errorMessage(caught, "The picture test could not run."));
+    } finally {
+      setPictureLoading(false);
     }
   }
 
@@ -36,7 +66,7 @@ export default function AiCheckPage() {
         <div>
           <p className="eyebrow">AI check</p>
           <h1>Is the AI connected?</h1>
-          <p className="muted">Sends two short test questions (English and Hausa) to your AI service with the key saved in Render. The key is never shown here.</p>
+          <p className="muted">Sends two short test questions (English and Hausa) to your AI service with the key saved in Render. It takes up to 45 seconds. The key is never shown here.</p>
         </div>
       </div>
 
@@ -84,6 +114,25 @@ export default function AiCheckPage() {
           )}
         </>
       )}
+
+      <div className="table-card">
+        <h2>AI pictures</h2>
+        <p className="muted">Makes one small test picture. It can use a little of your image allowance.</p>
+        <button type="button" className="button button-secondary" onClick={() => void runPicture()} disabled={pictureLoading}>
+          <Sparkles size={18} /> {pictureLoading ? "Making a picture… up to a minute" : picture ? "Test AI picture again" : "Test AI picture"}
+        </button>
+        {pictureLoading && <Spinner />}
+        <Alert kind="error">{pictureError}</Alert>
+        {picture && (
+          <>
+            <Alert kind={picture.ok ? "success" : "error"}>{picture.summary}</Alert>
+            {picture.ok && picture.preview && <img src={picture.preview} alt="Test picture made by the AI" style={{ width: "100%", maxWidth: 420, borderRadius: 16 }} />}
+            {picture.ok && <small className="muted">{(picture.ms / 1000).toFixed(1)} s{picture.model ? `, ${picture.model}` : ""}</small>}
+            {!picture.ok && picture.problem && <p>{picture.problem}</p>}
+            {!picture.ok && picture.technical && <p className="muted"><strong>Reason from the image service:</strong> {picture.technical}</p>}
+          </>
+        )}
+      </div>
     </section>
   );
 }

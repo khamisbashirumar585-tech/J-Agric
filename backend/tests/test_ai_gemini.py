@@ -259,13 +259,16 @@ def test_ai_check_is_state_level_only_and_never_shows_the_key(monkeypatch) -> No
     monkeypatch.setattr(settings, "gemini_model", "gemini-main")
     monkeypatch.setattr(settings, "gemini_fallback_model", "gemini-backup")
     monkeypatch.setattr(ai.time, "sleep", lambda _s: None)
-    class MainModelMissing(FakeGemini):
-        def __call__(self, url, headers=None, json=None, timeout=None):  # the main model is never open to this key
-            self.replies = [(404, {"error": {"message": "not found"}})] if "gemini-main" in url else [(200, answer("Millet is planted in June."))]
-            return super().__call__(url, headers, json, timeout)
+    calls: list[dict] = []
 
-    fake = MainModelMissing()
-    monkeypatch.setattr(ai.httpx, "post", fake)
+    def main_model_missing(url, headers=None, json=None, timeout=None):  # stateless, because the two tests run at the same time
+        calls.append({"url": url, "json": json, "timeout": timeout})
+        if "gemini-main" in url:
+            return httpx.Response(404, json={"error": {"message": "not found"}}, request=httpx.Request("POST", url))
+        return httpx.Response(200, json=answer("Millet is planted in June."), request=httpx.Request("POST", url))
+
+    fake = type("F", (), {"calls": calls})()
+    monkeypatch.setattr(ai.httpx, "post", main_model_missing)
     assert client.post("/ai/check").status_code == 401
     assert client.post("/ai/check", headers=_staff(UserRole.LGA_ADMIN)).status_code == 403
     assert client.post("/ai/check", headers=_staff(UserRole.FARMER)).status_code == 403
@@ -299,3 +302,56 @@ def test_ai_check_says_what_is_missing(monkeypatch) -> None:
     monkeypatch.setattr(settings, "gemini_api_key", "")
     data = client.post("/ai/check", headers=h).json()
     assert data["key_present"] is False and "GEMINI_API_KEY is empty" in data["summary"] and data["tests"] == []
+
+
+def test_ai_check_always_ends_even_if_google_never_answers(monkeypatch) -> None:
+    import threading
+    import time as real_time
+
+    from app.api import ai_check
+
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "SECRET-TEST-KEY")
+    monkeypatch.setattr(ai_check, "DEADLINE_SECONDS", 1)
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: threading.Event().wait(3) or (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    started = real_time.monotonic()
+    data = client.post("/ai/check", headers=_staff(UserRole.SUPER_ADMIN)).json()
+    assert real_time.monotonic() - started < 2.8          # did not wait for the slow calls
+    assert not any(t["ok"] for t in data["tests"]) and "No answer within 1 seconds" in data["tests"][0]["problem"]
+
+
+def test_a_quick_check_makes_one_attempt_per_model(monkeypatch) -> None:
+    fake = FakeGemini((503, {"error": {"message": "overloaded"}}))
+    gemini = provider(fake, monkeypatch)
+    with pytest.raises(AIUnavailableError) as caught:
+        gemini.probe("Hello", "en")
+    assert len(fake.calls) == 1 and "HTTP 503" in caught.value.detail     # a normal chat would try twice
+    with pytest.raises(AIUnavailableError):
+        provider(fake, monkeypatch).reply("Hello", [], "en")
+    assert len(fake.calls) == 3
+
+
+def test_image_check_levels(monkeypatch) -> None:
+    from app.core import images
+
+    h = _staff(UserRole.STATE_ADMIN)
+    assert client.post("/ai/check-image").status_code == 401
+    assert client.post("/ai/check-image", headers=_staff(UserRole.LGA_ADMIN)).status_code == 403
+    monkeypatch.setattr(settings, "image_provider", "none")
+    assert "AI pictures are off" in client.post("/ai/check-image", headers=h).json()["summary"]
+    monkeypatch.setattr(settings, "image_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    assert "key for it is empty" in client.post("/ai/check-image", headers=h).json()["summary"]
+    monkeypatch.setattr(settings, "gemini_api_key", "SECRET-TEST-KEY")
+
+    png = base64.b64encode(b"\x89PNG-fake").decode()
+    monkeypatch.setattr(images.httpx, "post", lambda url, headers=None, json=None, timeout=None: httpx.Response(
+        200, json={"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png}}]}}]}, request=httpx.Request("POST", url)))
+    ok = client.post("/ai/check-image", headers=h).json()
+    assert ok["ok"] is True and ok["preview"].startswith("data:image/png;base64,") and "SECRET-TEST-KEY" not in str(ok)
+
+    monkeypatch.setattr(images.httpx, "post", lambda url, headers=None, json=None, timeout=None: httpx.Response(
+        403, json={"error": {"message": "Image generation is not available on the free tier. SECRET-TEST-KEY"}}, request=httpx.Request("POST", url)))
+    bad = client.post("/ai/check-image", headers=h).json()
+    assert bad["ok"] is False and "not available on the free tier" in bad["technical"] and "SECRET-TEST-KEY" not in str(bad)
+    assert bad["problem"].startswith("The image service is not set up correctly")

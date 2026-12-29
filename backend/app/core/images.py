@@ -18,7 +18,11 @@ logger = logging.getLogger("jagric.images")
 
 
 class ImageUnavailableError(RuntimeError):
-    """The picture could not be made. The message is safe to show farmers."""
+    """The picture could not be made. The message is safe to show farmers. `detail` is the technical reason, for the owner's AI check only."""
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
 
 
 class ImageProvider(ABC):
@@ -26,20 +30,31 @@ class ImageProvider(ABC):
     model = ""
 
     @abstractmethod
-    def generate(self, prompt: str) -> tuple[bytes, str]:
-        """Return (image bytes, content type)."""
+    def generate(self, prompt: str, timeout: float = 90.0) -> tuple[bytes, str]:
+        """Return (image bytes, content type). Keep `timeout` under the host's own limit (about 100 seconds on Render)."""
         raise NotImplementedError
 
 
-def _fail(provider: str, response: httpx.Response) -> ImageUnavailableError:
+def _why(response: httpx.Response, api_key: str) -> str:
+    try:
+        error = response.json().get("error") or {}
+        message = str(error.get("message") if isinstance(error, dict) else error)
+    except (ValueError, AttributeError):
+        message = response.text
+    text = f"HTTP {response.status_code}: {message[:300]}"
+    return text.replace(api_key, "[key]") if api_key else text
+
+
+def _fail(provider: str, response: httpx.Response, api_key: str = "") -> ImageUnavailableError:
     logger.error("%s image request failed: HTTP %s %s", provider, response.status_code, response.text[:300])
+    why = _why(response, api_key)
     if response.status_code in (400, 422):
-        return ImageUnavailableError("The image service could not make a picture for this design. Please try again later.")
+        return ImageUnavailableError("The image service could not make a picture for this design. Please try again later.", why)
     if response.status_code in (401, 403):
-        return ImageUnavailableError("The image service is not set up correctly. Please tell the site owner.")
+        return ImageUnavailableError("The image service is not set up correctly. Please tell the site owner.", why)
     if response.status_code == 429:
-        return ImageUnavailableError("The image service is busy or out of credit. Please try again later.")
-    return ImageUnavailableError("The image service is not available right now. Please try again in a moment.")
+        return ImageUnavailableError("The image service is busy or out of credit. Please try again later.", why)
+    return ImageUnavailableError("The image service is not available right now. Please try again in a moment.", why)
 
 
 class OpenAIImageProvider(ImageProvider):
@@ -50,7 +65,7 @@ class OpenAIImageProvider(ImageProvider):
         self.model = model or "gpt-image-1"
         self.quality = quality
 
-    def generate(self, prompt: str) -> tuple[bytes, str]:
+    def generate(self, prompt: str, timeout: float = 90.0) -> tuple[bytes, str]:
         body: dict = {"model": self.model, "prompt": prompt, "size": "1024x1024", "n": 1}
         if self.model.startswith("dall-e"):
             body["response_format"] = "b64_json"
@@ -61,13 +76,13 @@ class OpenAIImageProvider(ImageProvider):
                 "https://api.openai.com/v1/images/generations",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=body,
-                timeout=120.0,
+                timeout=timeout,
             )
         except httpx.HTTPError as error:
             logger.error("OpenAI image request failed: %s", error)
-            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.") from error
+            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.", f"Network problem: {error.__class__.__name__}") from error
         if response.status_code != 200:
-            raise _fail("OpenAI", response)
+            raise _fail("OpenAI", response, self.api_key)
         try:
             encoded = response.json()["data"][0]["b64_json"]
             return base64.b64decode(encoded), "image/jpeg" if not self.model.startswith("dall-e") else "image/png"
@@ -82,7 +97,7 @@ class GeminiImageProvider(ImageProvider):
         self.api_key = api_key
         self.model = model or "gemini-2.5-flash-image"
 
-    def generate(self, prompt: str) -> tuple[bytes, str]:
+    def generate(self, prompt: str, timeout: float = 90.0) -> tuple[bytes, str]:
         try:
             response = httpx.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
@@ -91,13 +106,13 @@ class GeminiImageProvider(ImageProvider):
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
                 },
-                timeout=120.0,
+                timeout=timeout,
             )
         except httpx.HTTPError as error:
             logger.error("Gemini image request failed: %s", error)
-            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.") from error
+            raise ImageUnavailableError("The image service did not answer. Please try again in a moment.", f"Network problem: {error.__class__.__name__}") from error
         if response.status_code != 200:
-            raise _fail("Gemini", response)
+            raise _fail("Gemini", response, self.api_key)
         try:
             for candidate in response.json().get("candidates", []):
                 for part in candidate.get("content", {}).get("parts", []):
@@ -106,7 +121,7 @@ class GeminiImageProvider(ImageProvider):
                         return base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or "image/png"
         except (ValueError, TypeError, AttributeError) as error:
             raise ImageUnavailableError("The image service sent an answer we could not read. Please try again.") from error
-        raise ImageUnavailableError("The image service did not return a picture for this design. Please try again.")
+        raise ImageUnavailableError("The image service did not return a picture for this design. Please try again.", "The service answered but sent no picture (it may have refused the request).")
 
 
 def get_image_provider() -> ImageProvider | None:
