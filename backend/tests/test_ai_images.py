@@ -128,7 +128,7 @@ def test_gemini_adapter_reads_the_picture(monkeypatch) -> None:
     monkeypatch.setattr(images.httpx, "post", fake_post)
     content, kind = GeminiImageProvider("g-key", "").generate("a silo")
     assert content == b"PNGDATA" and kind == "image/png"
-    assert "gemini-2.5-flash-image" in sent["url"] and sent["headers"] == {"x-goog-api-key": "g-key"}
+    assert "gemini-3.1-flash-image" in sent["url"] and sent["headers"] == {"x-goog-api-key": "g-key"}
     assert "g-key" not in sent["url"]  # the key travels in a header, never in the address
 
     monkeypatch.setattr(images.httpx, "post", lambda *a, **k: _response(200, {"candidates": [{"content": {"parts": [{"text": "sorry"}]}}]}))
@@ -193,3 +193,39 @@ def test_demo_mode_is_honest_about_photos() -> None:
     h = make_user()
     reply = client.post("/ai/chat", headers=h, json={"message": "Look at my crop", "image": photo_url()}).json()["reply"]
     assert "cannot look at photos" in reply
+
+
+def test_gemini_picture_tries_other_models_when_one_is_out_of_quota(monkeypatch) -> None:
+    tried = []
+    png = base64.b64encode(b"PNGDATA").decode()
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        model = url.split("/models/")[1].split(":")[0]
+        tried.append(model)
+        if model == "gemini-3.1-flash-image":
+            return _response(429, {"error": {"message": "You exceeded your current quota"}})
+        return _response(200, {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png}}]}}]})
+
+    monkeypatch.setattr(images.httpx, "post", fake_post)
+    provider = GeminiImageProvider("g-key", "")
+    assert provider.generate("a silo")[0] == b"PNGDATA"
+    assert tried == ["gemini-3.1-flash-image", "gemini-3.1-flash-lite-image"] and provider.model == "gemini-3.1-flash-lite-image"
+
+
+def test_gemini_picture_owner_chosen_model_is_used_alone_and_all_reasons_are_reported(monkeypatch) -> None:
+    tried = []
+
+    def always_quota(url, headers=None, json=None, timeout=None):
+        tried.append(url.split("/models/")[1].split(":")[0])
+        return _response(429, {"error": {"message": "You exceeded your current quota g-key"}})
+
+    monkeypatch.setattr(images.httpx, "post", always_quota)
+    with pytest.raises(ImageUnavailableError) as one:
+        GeminiImageProvider("g-key", "my-model").generate("x")
+    assert tried == ["my-model"] and "g-key" not in one.value.detail
+
+    tried.clear()
+    with pytest.raises(ImageUnavailableError) as many:
+        GeminiImageProvider("g-key", "").generate("x")
+    assert len(tried) == 3 and "gemini-3.1-flash-image" in many.value.detail and "gemini-2.5-flash-image" in many.value.detail
+    assert "g-key" not in many.value.detail

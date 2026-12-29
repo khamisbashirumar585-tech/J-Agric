@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 
@@ -261,27 +262,52 @@ class GeminiProvider(AIProvider):
             f"Network problem: {last_error.__class__.__name__ if last_error else 'unknown'}",
         ) from last_error
 
+    @staticmethod
+    def _thinks_with_levels(model: str) -> bool:
+        """Gemini 3 and newer take a thinking *level*. Older models (2.5) take a budget and reject a level."""
+        match = re.match(r"gemini-(\d+)", model)
+        return bool(match) and int(match.group(1)) >= 3
+
+    def _body(self, model: str, system: str, contents: list[dict], max_tokens: int, quick_thinking: bool) -> dict:
+        config: dict = {"maxOutputTokens": max_tokens, "temperature": 0.6}
+        if quick_thinking and self._thinks_with_levels(model):
+            # Farm advice does not need long hidden reasoning; a low level answers in seconds instead of tens of seconds.
+            config["thinkingConfig"] = {"thinkingLevel": "low"}
+        return {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": config}
+
     def _complete(self, system: str, contents: list[dict], max_tokens: int, timeout: float, attempts: int = 2) -> str:
         if not self.api_key:
             raise AIUnavailableError("The AI assistant is not configured yet. Please try again later.")
-        body = {
-            "systemInstruction": {"parts": [{"text": system}]},
-            "contents": contents,
-            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.6},
-        }
         models = [self.model]
         if self.fallback_model and self.fallback_model != self.model:
             models.append(self.fallback_model)
 
         response = None
+        failure: AIUnavailableError | None = None
+        model = self.model
         for index, model in enumerate(models):
-            response = self._post(model, body, timeout, attempts)
+            has_next = index + 1 < len(models)
+            try:
+                response = self._post(model, self._body(model, system, contents, max_tokens, True), timeout, attempts)
+                if response.status_code == 400 and "thinking" in response.text.lower():
+                    # This model does not accept the thinking setting: ask again without it.
+                    response = self._post(model, self._body(model, system, contents, max_tokens, False), timeout, attempts)
+            except AIUnavailableError as error:
+                # Google did not answer in time (or could not be reached): the backup model may be faster.
+                failure = error
+                response = None
+                if has_next:
+                    logger.warning("Gemini model %s did not answer; trying %s", model, models[index + 1])
+                    continue
+                raise
+            failure = None
             # 404 means this key cannot use that model name (renamed, retired or not open to the account).
-            if response.status_code == 404 and index + 1 < len(models):
+            if response.status_code == 404 and has_next:
                 logger.warning("Gemini model %s is not available; trying %s", model, models[index + 1])
                 continue
             break
-        assert response is not None
+        if response is None:
+            raise failure or AIUnavailableError("The AI assistant did not answer. Please try again in a moment.")
 
         if response.status_code != 200:
             logger.error("Gemini request failed: HTTP %s %s", response.status_code, response.text[:300])
@@ -311,6 +337,33 @@ class GeminiProvider(AIProvider):
             raise AIUnavailableError("The AI assistant did not return an answer. Please rephrase your question.")
         self.used_model = model
         return text
+
+    def list_models(self, timeout: float = 15.0) -> list[dict]:
+        """The models this key may use, for the owner's AI check. Raises AIUnavailableError with Google's reason."""
+        if not self.api_key:
+            raise AIUnavailableError("The AI assistant is not configured yet.")
+        try:
+            response = httpx.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                params={"pageSize": 200},
+                headers={"x-goog-api-key": self.api_key},
+                timeout=timeout,
+            )
+        except httpx.HTTPError as error:
+            raise AIUnavailableError("Google did not answer.", f"Network problem: {error.__class__.__name__}") from error
+        if response.status_code != 200:
+            raise AIUnavailableError("Google would not list the models for this key.", self._why(response))
+        found = []
+        try:
+            for item in response.json().get("models", []):
+                methods = item.get("supportedGenerationMethods") or []
+                name = str(item.get("name", "")).removeprefix("models/")
+                if "generateContent" not in methods or not name.startswith("gemini"):
+                    continue
+                found.append({"name": name, "kind": "picture" if "image" in name else "text"})
+        except (ValueError, AttributeError, TypeError) as error:
+            raise AIUnavailableError("Google sent a list we could not read.") from error
+        return sorted(found, key=lambda m: (m["kind"] != "text", m["name"]))
 
     # -- AIProvider -------------------------------------------------------------------------------
 

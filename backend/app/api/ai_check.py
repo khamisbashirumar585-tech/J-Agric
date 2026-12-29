@@ -104,6 +104,27 @@ def run_ai_check(http_request: Request, db: Session = Depends(get_db), user: Use
     return result
 
 
+@router.get("/models")
+def list_available_models(http_request: Request, db: Session = Depends(get_db), user: User = Depends(require_roles(*STATE_LEVEL))) -> dict:
+    """Which Gemini models this key may use, so the owner can copy a working name into GEMINI_MODEL or IMAGE_MODEL."""
+    provider = get_ai_provider()
+    result: dict = {"ok": False, "models": [], "current": settings.gemini_model, "fallback": settings.gemini_fallback_model,
+                    "image_model": settings.image_model, "problem": "", "technical": ""}
+    if not hasattr(provider, "list_models"):
+        result["problem"] = "Models can be listed only when AI_PROVIDER is gemini."
+    else:
+        try:
+            result.update(ok=True, models=provider.list_models())
+        except AIUnavailableError as error:
+            result.update(problem=str(error), technical=error.detail)
+        except Exception as error:
+            logger.exception("Model list failed")
+            result.update(problem="The test hit an unexpected error.", technical=error.__class__.__name__)
+    record_audit(db, action="ai.models_listed", entity_type="system", actor_id=user.id, request=http_request, details={"ok": result["ok"]})
+    db.commit()
+    return result
+
+
 @router.post("/check-image")
 def run_image_check(http_request: Request, db: Session = Depends(get_db), user: User = Depends(require_roles(*STATE_LEVEL))) -> dict:
     """Makes one small test picture with the image service and returns it, so the owner can see it works. May cost a little."""

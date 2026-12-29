@@ -10,6 +10,8 @@ type Check = {
   image_provider: string; image_key_present: boolean; tests: Test[]; summary: string;
 };
 
+type ModelList = { ok: boolean; models: { name: string; kind: "text" | "picture" }[]; current: string; fallback: string; image_model: string; problem: string; technical: string };
+
 const yes = (value: boolean) => (value ? "Yes" : "No");
 
 /** Stops waiting after a while, so the page never spins for ever (a sleeping or restarting free server can take a minute). */
@@ -33,6 +35,21 @@ export default function AiCheckPage() {
   const [picture, setPicture] = useState<PictureCheck | null>(null);
   const [pictureLoading, setPictureLoading] = useState(false);
   const [pictureError, setPictureError] = useState("");
+  const [models, setModels] = useState<ModelList | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+
+  async function loadModels() {
+    setModelsLoading(true);
+    setModelsError("");
+    try {
+      setModels(await withLimit(api.get<ModelList>("/ai/models"), 30));
+    } catch (caught) {
+      setModelsError(errorMessage(caught, "The model list could not be loaded."));
+    } finally {
+      setModelsLoading(false);
+    }
+  }
 
   async function run() {
     setLoading(true);
@@ -107,13 +124,46 @@ export default function AiCheckPage() {
               <h2>What to try</h2>
               <ul className="advice-list">
                 <li className="advice-info">"API key not valid" or status 400/403: copy the key again from Google AI Studio into GEMINI_API_KEY in Render, with no spaces, then save.</li>
-                <li className="advice-info">Status 404 or "model not found": set GEMINI_MODEL to a model your key can use (for example gemini-2.5-flash).</li>
+                <li className="advice-info">Status 404 or "model not found": set GEMINI_MODEL to a model your key can use. Tap "Show models my key can use" below to see the exact names.</li>
+                <li className="advice-info">"ReadTimeout" (no answer in time): the model is slow. Set GEMINI_MODEL to a faster one, such as a "flash" or "flash-lite" model from the list below.</li>
                 <li className="advice-info">Status 429: you have used your free allowance for now. Wait a few minutes, or enable billing in Google AI Studio.</li>
               </ul>
             </div>
           )}
         </>
       )}
+
+      <div className="table-card">
+        <h2>Models my key can use</h2>
+        <p className="muted">Asks Google which models your key is allowed to use. Copy a name into GEMINI_MODEL (text) or IMAGE_MODEL (pictures) in Render.</p>
+        <button type="button" className="button button-secondary" onClick={() => void loadModels()} disabled={modelsLoading}>
+          <Sparkles size={18} /> {modelsLoading ? "Asking Google…" : models ? "Refresh the list" : "Show models my key can use"}
+        </button>
+        {modelsLoading && <Spinner />}
+        <Alert kind="error">{modelsError}</Alert>
+        {models && !models.ok && (
+          <>
+            <Alert kind="error">{models.problem}</Alert>
+            {models.technical && <p className="muted"><strong>Reason:</strong> {models.technical}</p>}
+          </>
+        )}
+        {models && models.ok && (
+          <>
+            {(["text", "picture"] as const).map((kind) => (
+              <div key={kind}>
+                <h3>{kind === "text" ? "For answers (GEMINI_MODEL)" : "For pictures (IMAGE_MODEL)"}</h3>
+                {models.models.filter((m) => m.kind === kind).length === 0 ? <p className="muted">None listed for this key.</p> : (
+                  <ul className="advice-list">
+                    {models.models.filter((m) => m.kind === kind).map((m) => (
+                      <li className="advice-info" key={m.name}><code>{m.name}</code></li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </>
+        )}
+      </div>
 
       <div className="table-card">
         <h2>AI pictures</h2>
@@ -130,6 +180,13 @@ export default function AiCheckPage() {
             {picture.ok && <small className="muted">{(picture.ms / 1000).toFixed(1)} s{picture.model ? `, ${picture.model}` : ""}</small>}
             {!picture.ok && picture.problem && <p>{picture.problem}</p>}
             {!picture.ok && picture.technical && <p className="muted"><strong>Reason from the image service:</strong> {picture.technical}</p>}
+            {!picture.ok && /429|quota/i.test(picture.technical) && (
+              <ul className="advice-list">
+                <li className="advice-info">Google's free plan usually has no allowance for picture models. Turn on billing for your key in Google AI Studio (pictures cost a few cents each), then test again.</li>
+                <li className="advice-info">Or set IMAGE_MODEL to a picture model from the list above that your key can use.</li>
+                <li className="advice-info">Or use OpenAI for pictures: set IMAGE_PROVIDER to openai and add OPENAI_API_KEY.</li>
+              </ul>
+            )}
           </>
         )}
       </div>

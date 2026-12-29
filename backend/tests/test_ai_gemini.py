@@ -355,3 +355,65 @@ def test_image_check_levels(monkeypatch) -> None:
     bad = client.post("/ai/check-image", headers=h).json()
     assert bad["ok"] is False and "not available on the free tier" in bad["technical"] and "SECRET-TEST-KEY" not in str(bad)
     assert bad["problem"].startswith("The image service is not set up correctly")
+
+
+def test_slow_main_model_falls_back_to_the_backup(monkeypatch) -> None:
+    urls = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        urls.append(url)
+        if "gemini-slow" in url:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200, json=answer("Backup answered."), request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    gemini = GeminiProvider("test-key", "gemini-slow", "gemini-quick")
+    assert gemini.probe("hi", "en") == "Backup answered."
+    assert gemini.used_model == "gemini-quick" and len(urls) == 2
+
+    # When both are slow the owner is told why, and the check still ends.
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    with pytest.raises(AIUnavailableError) as caught:
+        GeminiProvider("test-key", "gemini-slow", "gemini-quick").probe("hi", "en")
+    assert "ReadTimeout" in caught.value.detail
+
+
+def test_gemini_3_gets_a_low_thinking_level_but_older_models_do_not(monkeypatch) -> None:
+    fake = FakeGemini()
+    gemini = provider(fake, monkeypatch, model="gemini-3.6-flash")
+    gemini.reply("hi", [], "en")
+    assert fake.calls[0]["json"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+
+    older = FakeGemini()
+    provider(older, monkeypatch, model="gemini-2.5-flash").reply("hi", [], "en")
+    assert "thinkingConfig" not in older.calls[0]["json"]["generationConfig"]
+
+
+def test_a_model_that_rejects_the_thinking_setting_is_asked_again_without_it(monkeypatch) -> None:
+    fake = FakeGemini((400, {"error": {"message": "Thinking level is not supported for this model."}}), (200, answer("Fine.")))
+    gemini = provider(fake, monkeypatch, model="gemini-3.9-odd")
+    assert gemini.reply("hi", [], "en") == "Fine."
+    assert "thinkingConfig" in fake.calls[0]["json"]["generationConfig"]
+    assert "thinkingConfig" not in fake.calls[1]["json"]["generationConfig"]
+
+
+def test_models_list_is_state_level_only_and_filters_to_gemini_generators(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "SECRET-TEST-KEY")
+    listing = {"models": [
+        {"name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.1-flash-image", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-old-embedder", "supportedGenerationMethods": ["embedContent"]},
+    ]}
+    monkeypatch.setattr(ai.httpx, "get", lambda url, params=None, headers=None, timeout=None: httpx.Response(200, json=listing, request=httpx.Request("GET", url)))
+    assert client.get("/ai/models").status_code == 401
+    assert client.get("/ai/models", headers=_staff(UserRole.LGA_ADMIN)).status_code == 403
+    data = client.get("/ai/models", headers=_staff(UserRole.STATE_ADMIN)).json()
+    assert data["ok"] is True and data["models"] == [{"name": "gemini-3.6-flash", "kind": "text"}, {"name": "gemini-3.1-flash-image", "kind": "picture"}]
+    assert "SECRET-TEST-KEY" not in str(data)
+
+    monkeypatch.setattr(ai.httpx, "get", lambda url, params=None, headers=None, timeout=None: httpx.Response(
+        403, json={"error": {"message": "denied SECRET-TEST-KEY"}}, request=httpx.Request("GET", url)))
+    bad = client.get("/ai/models", headers=_staff(UserRole.SUPER_ADMIN)).json()
+    assert bad["ok"] is False and "HTTP 403" in bad["technical"] and "SECRET-TEST-KEY" not in str(bad)

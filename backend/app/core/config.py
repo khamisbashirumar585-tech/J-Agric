@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5-5"
     # AI_PROVIDER=gemini uses GEMINI_API_KEY (the same key can also make pictures, see IMAGE_PROVIDER below).
     gemini_model: str = "gemini-3.6-flash"
-    gemini_fallback_model: str = "gemini-2.5-flash"  # tried once if the main model is not open to this key
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"  # tried if the main model is not open to this key or is too slow
     ai_daily_message_limit: int = 50
     ai_daily_tool_limit: int = 20  # crop doctor, storage designer and advice, per user per day
     ai_daily_image_limit: int = 5  # AI-generated storage pictures, per user per day
@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     image_provider: str = "none"
     openai_api_key: str = ""
     gemini_api_key: str = ""
-    image_model: str = ""  # empty = the provider's default (gpt-image-1 / gemini-2.5-flash-image)
+    image_model: str = ""  # empty = the provider's default (gpt-image-1 / gemini-3.1-flash-image)
     image_quality: str = "medium"  # OpenAI only: low | medium | high
 
     # Farmer identity (NIN + face-checked photo)

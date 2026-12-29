@@ -7,6 +7,7 @@ it never shows a stock picture or a drawing as if the AI had made it.
 import base64
 import io
 import logging
+import time
 from abc import ABC, abstractmethod
 
 import httpx
@@ -92,15 +93,18 @@ class OpenAIImageProvider(ImageProvider):
 
 class GeminiImageProvider(ImageProvider):
     name = "gemini"
+    # Used when IMAGE_MODEL is empty: the newest first, then cheaper or older ones. An owner-chosen IMAGE_MODEL is used alone.
+    DEFAULT_MODELS = ("gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-2.5-flash-image")
 
     def __init__(self, api_key: str, model: str) -> None:
         self.api_key = api_key
-        self.model = model or "gemini-2.5-flash-image"
+        self.models = [model.strip()] if model.strip() else list(self.DEFAULT_MODELS)
+        self.model = self.models[0]  # becomes the model that actually made the picture
 
-    def generate(self, prompt: str, timeout: float = 90.0) -> tuple[bytes, str]:
+    def _one(self, model: str, prompt: str, timeout: float) -> tuple[bytes, str]:
         try:
             response = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": self.api_key},
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
@@ -122,6 +126,34 @@ class GeminiImageProvider(ImageProvider):
         except (ValueError, TypeError, AttributeError) as error:
             raise ImageUnavailableError("The image service sent an answer we could not read. Please try again.") from error
         raise ImageUnavailableError("The image service did not return a picture for this design. Please try again.", "The service answered but sent no picture (it may have refused the request).")
+
+    def generate(self, prompt: str, timeout: float = 90.0) -> tuple[bytes, str]:
+        started = time.monotonic()
+        problems: list[str] = []
+        last: ImageUnavailableError | None = None
+        for index, model in enumerate(self.models):
+            left = timeout - (time.monotonic() - started)
+            if left < 5:
+                break
+            try:
+                result = self._one(model, prompt, left)
+            except ImageUnavailableError as error:
+                last = error
+                problems.append(f"{model}: {error.detail or str(error)}")
+                # Another picture model may be open to this key when this one is missing (404), refused (400) or out of quota (429).
+                retryable = any(code in error.detail for code in ("HTTP 404", "HTTP 429", "HTTP 400"))
+                if retryable and index + 1 < len(self.models):
+                    logger.warning("Gemini picture model %s failed (%s); trying %s", model, error.detail[:80], self.models[index + 1])
+                    continue
+                if len(problems) > 1:
+                    error.detail = " | ".join(problems)
+                raise
+            self.model = model
+            return result
+        if last is not None:
+            last.detail = " | ".join(problems)
+            raise last
+        raise ImageUnavailableError("The image service did not answer in time. Please try again.", "No time left to try a picture model.")
 
 
 def get_image_provider() -> ImageProvider | None:
