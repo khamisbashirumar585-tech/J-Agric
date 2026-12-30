@@ -13,6 +13,8 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessagesSquare,
+  Mail,
   Moon,
   NotebookPen,
   PackageOpen,
@@ -57,6 +59,7 @@ export default function PublicLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const [chatUnread, setChatUnread] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
@@ -89,12 +92,16 @@ export default function PublicLayout() {
   useEffect(() => {
     if (!user) {
       setUnread(0);
+      setChatUnread(0);
       return;
     }
     let cancelled = false;
     const load = () => {
       api.get<{ count: number }>("/notifications/unread/count")
         .then((result) => !cancelled && setUnread(result.count))
+        .catch(() => undefined);
+      api.get<{ count: number }>("/chat/unread/count")
+        .then((result) => !cancelled && setChatUnread(result.count))
         .catch(() => undefined);
     };
     load();
@@ -127,6 +134,7 @@ export default function PublicLayout() {
         { to: "/inputs", label: "Seed and fertiliser", icon: PackageOpen, group: "My farm" },
         { to: "/complaints/new", label: "Report a problem", icon: ClipboardCheck, group: "Services" },
         { to: "/programmes", label: "Programmes", icon: Megaphone, group: "Services" },
+        { to: "/community", label: "Community", icon: MessagesSquare, group: "Services" },
         { to: "/notifications", label: "Notifications", icon: Bell, group: "Services" },
       ];
     }
@@ -134,10 +142,13 @@ export default function PublicLayout() {
     if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
     list.push({ to: "/admin/map", label: "Field map", icon: MapIcon });
     list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
+    list.push({ to: "/community", label: "Community", icon: MessagesSquare });
+    if (isAdmin) list.push({ to: "/admin/announce", label: "Announcements", icon: Mail });
     if (isAdmin) list.push({ to: "/admin/verification", label: "Verification", icon: ShieldCheck });
     if (isAdmin) list.push({ to: "/admin/id-cards", label: "ID cards", icon: IdCard });
     if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
     if (isStateLevel) list.push({ to: "/admin/ai-check", label: "AI check", icon: Sparkles });
+    if (isStateLevel) list.push({ to: "/admin/email-check", label: "Email check", icon: Mail });
     if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
     list.push({ to: "/notifications", label: "Notifications", icon: Bell });
     return list;
@@ -159,6 +170,8 @@ export default function PublicLayout() {
   }, [items]);
 
   const unreadBadge = unread > 0 ? <span className="badge-count">{unread > 99 ? "99+" : unread}</span> : null;
+  const chatBadge = chatUnread > 0 ? <span className="badge-count">{chatUnread > 99 ? "99+" : chatUnread}</span> : null;
+  const badgeFor = (to: string) => (to === "/notifications" ? unreadBadge : to === "/community" ? chatBadge : null);
   const initial = user?.full_name?.trim().charAt(0).toUpperCase() ?? "";
 
   return (
@@ -258,7 +271,7 @@ export default function PublicLayout() {
                       <NavLink to={item.to} className="rail-link">
                         <item.icon size={19} aria-hidden="true" />
                         <span>{t(item.label)}</span>
-                        {item.to === "/notifications" && unreadBadge}
+                        {badgeFor(item.to)}
                       </NavLink>
                     </li>
                   ))}
@@ -345,7 +358,7 @@ export default function PublicLayout() {
                       <NavLink to={item.to} className="sheet-tile" onClick={() => setMoreOpen(false)}>
                         <item.icon size={24} aria-hidden="true" />
                         <span>{t(item.label)}</span>
-                        {item.to === "/notifications" && unreadBadge}
+                        {badgeFor(item.to)}
                       </NavLink>
                     </li>
                   ))}

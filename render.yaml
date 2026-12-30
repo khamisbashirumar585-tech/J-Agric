@@ -35,6 +35,16 @@ services:
         value: "true"                # new farmers must give a NIN and a face photo
       - key: REQUIRE_FARMER_LOCATION
         value: "true"                # farmers must share their phone's location to register and use the app
+      - key: EMAIL_PROVIDER
+        sync: false                  # "brevo" or "resend". Render's free plan blocks SMTP, so email goes over HTTPS.
+      - key: EMAIL_API_KEY
+        sync: false                  # the API key from Brevo or Resend (keep it secret; set it in Render only)
+      - key: EMAIL_FROM
+        sync: false                  # a sender address you verified with the email service
+      - key: EMAIL_FROM_NAME
+        value: J-AGRIC AI
+      - key: REQUIRE_FARMER_EMAIL
+        value: "false"               # "true" makes the email box compulsory on the farmer form
       - key: PRIVACY_OPERATOR
         sync: false                  # who runs the service, shown on the privacy notice
       - key: PRIVACY_CONTACT

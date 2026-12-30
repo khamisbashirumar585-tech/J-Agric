@@ -29,9 +29,12 @@ from app.api.storage import router as storage_router
 from app.api.staff import router as staff_router
 from app.api.privacy import router as privacy_router
 from app.api.ai_check import router as ai_check_router
+from app.api.chat import router as chat_router
+from app.api.email_prefs import router as email_router
 from app.core.bootstrap import ensure_bootstrap_admin
 from app.core.config import INSECURE_SECRETS, settings
 from app.core.database import SessionLocal, engine
+from app.core.email import email_enabled, email_worker
 from app.core.retention import purge_forever
 from app.core.middleware import InMemoryRateLimitMiddleware, SecurityHeadersMiddleware
 from app.core.web import ApiPrefixMiddleware, SpaMiddleware, frontend_directory
@@ -81,11 +84,16 @@ async def lifespan(_: FastAPI):
         except Exception:  # The tables may not exist yet (first run before migrations).
             db.rollback()
             logger.exception("Could not check the bootstrap administrator. Have the migrations been applied?")
+    if settings.email_provider != "none" and not email_enabled():
+        # Not fatal: the site runs, the owner sees the reason on the Email check page.
+        logger.warning("Email is not switched on: EMAIL_PROVIDER must be brevo or resend, and EMAIL_API_KEY and EMAIL_FROM must be set.")
     purge = asyncio.create_task(purge_forever())
+    mailer = asyncio.create_task(email_worker())
     try:
         yield
     finally:
         purge.cancel()
+        mailer.cancel()
 
 
 app = FastAPI(
@@ -138,6 +146,8 @@ for router in (
     reports_router,
     privacy_router,
     ai_check_router,
+    chat_router,
+    email_router,
 ):
     app.include_router(router)
 

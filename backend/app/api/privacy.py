@@ -16,4 +16,6 @@ def privacy_info() -> dict:
         "outbreak_window_days": settings.outbreak_window_days,
         "ai_provider": settings.ai_provider.strip().lower(),
         "image_provider": settings.image_provider.strip().lower(),
+        "email_provider": settings.email_provider.strip().lower(),
+        "chat_media_retention_days": settings.chat_media_retention_days,
     }

@@ -39,6 +39,10 @@ const OperationsPage = lazy(() => import("./pages/OperationsPage"));
 const AiCheckPage = lazy(() => import("./pages/AiCheckPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const FieldMapPage = lazy(() => import("./pages/FieldMapPage"));
+const CommunityPage = lazy(() => import("./pages/CommunityPage"));
+const EmailLinkPage = lazy(() => import("./pages/EmailLinkPage"));
+const AnnouncePage = lazy(() => import("./pages/AnnouncePage"));
+const EmailCheckPage = lazy(() => import("./pages/EmailCheckPage"));
 
 function NotFound() {
   return (
@@ -79,6 +83,11 @@ export default function App() {
               <Route path="/weather" element={<WeatherPage />} />
               <Route path="/markets" element={<MarketsPage />} />
               <Route path="/inputs" element={<InputsPage />} />
+              <Route path="/community" element={<RequireRole><CommunityPage /></RequireRole>} />
+              <Route path="/email/verify" element={<EmailLinkPage mode="verify" />} />
+              <Route path="/email/unsubscribe" element={<EmailLinkPage mode="unsubscribe" />} />
+              <Route path="/admin/announce" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><AnnouncePage /></RequireRole>} />
+              <Route path="/admin/email-check" element={<RequireRole roles={["state_admin", "super_admin"]}><EmailCheckPage /></RequireRole>} />
               <Route path="/admin/ai-check" element={<RequireRole roles={["state_admin", "super_admin"]}><AiCheckPage /></RequireRole>} />
               <Route path="/admin/map" element={<RequireRole roles={["extension_officer", "lga_admin", "state_admin", "super_admin"]}><FieldMapPage /></RequireRole>} />
               <Route path="/admin/operations" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><OperationsPage /></RequireRole>} />

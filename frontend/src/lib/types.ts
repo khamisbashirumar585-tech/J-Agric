@@ -5,6 +5,9 @@ export type User = {
   full_name: string;
   phone: string;
   email: string | null;
+  email_verified?: boolean;
+  email_notices?: boolean;
+  email_ready?: boolean; // the site can send email at all
   role: Role;
   is_active: boolean;
   managed_lga_id: string | null;

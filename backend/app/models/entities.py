@@ -51,6 +51,11 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # The privacy notice this person agreed to, and when.
     privacy_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     privacy_version: Mapped[str | None] = mapped_column(String(20))
+    # Email notices: only sent to an address the person has confirmed, and never after they opt out.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    # Community chat: set by a moderator to stop someone posting until this time.
+    chat_muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     farmer_profile: Mapped["FarmerProfile | None"] = relationship(back_populates="user")
     extension_officer_profile: Mapped["ExtensionOfficer | None"] = relationship(back_populates="user")
@@ -456,3 +461,69 @@ class GeneratedImage(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     model: Mapped[str] = mapped_column(String(80))
 
     __table_args__ = (Index("ix_generated_images_user_prompt", "user_id", "prompt_hash", unique=True),)
+
+
+class ChatMessage(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """One message in a community room. A room is "general" (everyone) or one LGA's group."""
+
+    __tablename__ = "chat_messages"
+
+    room_key: Mapped[str] = mapped_column(String(50), index=True)  # "general" or "lga:<uuid>"
+    sender_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # text | voice | photo | video
+    body: Mapped[str | None] = mapped_column(Text)  # the text, or a caption for a picture or video
+    media_type: Mapped[str | None] = mapped_column(String(60))
+    media_size: Mapped[int | None] = mapped_column(Integer)
+    duration_s: Mapped[int | None] = mapped_column(Integer)  # voice notes, as reported by the phone
+    media_expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_announcement: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (Index("ix_chat_messages_room_created", "room_key", "created_at"),)
+
+
+class ChatMedia(Base):
+    """The file of a voice note, picture or video. Kept apart so message lists never load the files."""
+
+    __tablename__ = "chat_media"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class ChatRead(Base):
+    """When someone last opened a room, to count what is new for them."""
+
+    __tablename__ = "chat_reads"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    room_key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    last_read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ChatReport(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "chat_reports"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True)
+    reporter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    reason: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (Index("ix_chat_reports_message_reporter", "message_id", "reporter_id", unique=True),)
+
+
+class EmailOutbox(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Emails waiting to go out. A background worker sends them a few at a time, within the daily limit."""
+
+    __tablename__ = "email_outbox"
+
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    to_email: Mapped[str] = mapped_column(String(320))
+    kind: Mapped[str] = mapped_column(String(20))  # verify | notice | test
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)  # plain text; the HTML version is made from it when sending
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending | sent | failed | expired
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(400))

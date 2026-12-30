@@ -15,7 +15,7 @@ export default function FarmerRegistrationPage() {
   const navigate = useNavigate();
   const t = useT();
   const { user, signIn, refresh } = useAuth();
-  const [account, setAccount] = useState({ full_name: "", phone: "", password: "" });
+  const [account, setAccount] = useState({ full_name: "", phone: "", email: "", password: "" });
   const [profile, setProfile] = useState<ProfileValues>(EMPTY_PROFILE);
   const [nin, setNin] = useState("");
   const [consent, setConsent] = useState(false);
@@ -35,7 +35,7 @@ export default function FarmerRegistrationPage() {
     try {
       if (!user) {
         try {
-          await api.post("/auth/register", { ...account, nin, nin_consent: consent, photo, latitude: fix?.latitude, longitude: fix?.longitude, privacy_accepted: privacy });
+          await api.post("/auth/register", { ...account, email: account.email.trim() || undefined, nin, nin_consent: consent, photo, latitude: fix?.latitude, longitude: fix?.longitude, privacy_accepted: privacy });
         } catch (caught) {
           // A previous attempt may have created the account but not the profile: carry on and sign in.
           // Only "this phone number already exists" means a half-finished earlier attempt; a taken NIN is a real error.
@@ -101,6 +101,11 @@ export default function FarmerRegistrationPage() {
                 <label>
                   Phone number
                   <input type="tel" value={account.phone} onChange={(event) => setAccount({ ...account, phone: event.target.value })} placeholder="08012345678" autoComplete="tel" required />
+                </label>
+                <label className="full-width">
+                  Email address (optional)
+                  <input type="email" value={account.email} onChange={(event) => setAccount({ ...account, email: event.target.value })} placeholder="name@example.com" autoComplete="email" />
+                  <small className="muted">We send a link to confirm it. Once confirmed, we email you updates about your complaints, programmes and announcements from your local government office. You can stop them at any time.</small>
                 </label>
                 <label className="full-width">
                   Password (at least 8 characters)

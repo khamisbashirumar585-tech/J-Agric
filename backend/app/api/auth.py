@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -10,6 +10,7 @@ from app.core.audit import record_audit
 from app.core.database import get_db
 from app.api.identity import submit_identity, validated_nin, validated_photo
 from app.core.config import settings
+from app.core.email import email_enabled, queue_verification
 from app.core.phone import normalize_phone
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.entities import User, UserRole
@@ -34,6 +35,8 @@ class RegisterRequest(BaseModel):
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     privacy_accepted: bool = False  # the person ticked "I have read the privacy notice"
+    # Where notices are sent. Required only when REQUIRE_FARMER_EMAIL is on; the address is confirmed by a link we send.
+    email: EmailStr | None = None
 
     @field_validator("phone")
     @classmethod
@@ -76,6 +79,9 @@ class CurrentUserResponse(BaseModel):
     managed_lga_id: str | None = None
     privacy_accepted_at: datetime | None = None
     privacy_current: bool = True  # false when they have not agreed to the current privacy notice
+    email_verified: bool = False
+    email_notices: bool = True  # false after they chose to stop emails
+    email_ready: bool = False  # the site can send email at all
 
 
 def serialize_user(user: User) -> CurrentUserResponse:
@@ -90,6 +96,9 @@ def serialize_user(user: User) -> CurrentUserResponse:
         privacy_accepted_at=user.privacy_accepted_at,
         # Only farmers are asked to agree; staff accounts are made by administrators.
         privacy_current=user.role != UserRole.FARMER or user.privacy_version == settings.privacy_version,
+        email_verified=user.email_verified_at is not None,
+        email_notices=not user.email_opt_out,
+        email_ready=email_enabled(),
     )
 
 
@@ -102,6 +111,11 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
             detail="A user with this phone number already exists.",
         )
 
+    email = str(request.email).strip().lower() if request.email else None
+    if settings.require_farmer_email and not email:
+        raise HTTPException(status_code=422, detail="Your email address is required to register.")
+    if email and db.scalar(select(User.id).where(func.lower(User.email) == email)) is not None:
+        raise HTTPException(status_code=409, detail="This email address is already used by another account.")
     if settings.require_privacy_consent and not request.privacy_accepted:
         raise HTTPException(status_code=422, detail="Please read the privacy notice and tick the box to agree before you register.")
     if settings.require_farmer_location and (request.latitude is None or request.longitude is None):
@@ -127,6 +141,7 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
         password_hash=hash_password(request.password),
         role=UserRole.FARMER,
         is_active=True,
+        email=email,
     )
     if request.privacy_accepted:
         user.privacy_accepted_at, user.privacy_version = datetime.now(timezone.utc), settings.privacy_version
@@ -135,6 +150,7 @@ def register(request: RegisterRequest, http_request: Request, db: Session = Depe
     if wants_identity:
         submit_identity(db, user, nin_raw=request.nin, consent=request.nin_consent, photo_value=request.photo, request=http_request)
     record_audit(db, action="user.register", entity_type="user", actor_id=user.id, entity_id=user.id, request=http_request)
+    queue_verification(db, user)  # asks them to confirm the address; does nothing when there is none or email is off
     db.commit()
     db.refresh(user)
     return serialize_user(user)

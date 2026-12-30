@@ -74,6 +74,17 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
 
 **AI pictures of storage designs.** "Make a picture with AI" on a storage design asks an image service for a realistic picture. Set `IMAGE_PROVIDER` to `openai` (with `OPENAI_API_KEY`) or `gemini` (with `GEMINI_API_KEY`). Claude itself does not make images, so this needs one of those keys; without it the button says pictures are not switched on. Pictures are saved, so the same design is never paid for twice, and each farmer has a daily limit (`AI_DAILY_IMAGE_LIMIT`). The provider calls are written to each service's published API but have only been tested against simulated responses, so test with your own key before relying on them.
 
+## Community chat and email notices
+
+- **Community chat** (`/community`): every Local Government Area has its own room, open to the farmers, extension officers and LGA admin of that area, plus a **General** room for everyone in Jigawa. People can send text, voice notes, pictures and short videos. State staff can open every room. Messages refresh about every 4 seconds (no websockets needed).
+- **Safety:** people can remove their own messages and report others; staff remove messages in their room, stop a farmer posting for 24 hours, and send announcements (`/admin/announce`). Phone numbers are never shown in the chat. Pictures are shrunk and stripped of location data. Videos are limited to 12 MB (about 15 seconds) and are not converted, so an iPhone video may not play on some Android phones. Files are deleted after 30 days (`CHAT_MEDIA_RETENTION_DAYS`).
+- **Email:** the farmer form has an optional email box (`REQUIRE_FARMER_EMAIL=true` makes it compulsory). The address is confirmed by a link, every email has a stop link, and every in-app notification is also emailed once the address is confirmed. Render's free plan blocks SMTP, so the site sends through **Brevo** (recommended) or **Resend** over HTTPS.
+  1. Create a free Brevo account and verify one sender email address.
+  2. In Brevo, create an API key (SMTP & API).
+  3. In Render, Environment: `EMAIL_PROVIDER=brevo`, `EMAIL_API_KEY=<key>`, `EMAIL_FROM=<verified sender>`.
+  4. Sign in as state admin, open **Email check**, and send a test.
+- The privacy notice version changed, so farmers are asked to agree again.
+
 ## Roles
 
 | Role | Can do |

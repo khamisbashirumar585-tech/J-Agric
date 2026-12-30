@@ -62,13 +62,32 @@ class Settings(BaseSettings):
     image_model: str = ""  # empty = the provider's default (gpt-image-1 / gemini-3.1-flash-image)
     image_quality: str = "medium"  # OpenAI only: low | medium | high
 
+    # Email notices. Render's free plan blocks normal mail ports, so mail goes out through a web service:
+    # "brevo" (BREVO / EMAIL_API_KEY, needs one verified sender address) or "resend" (needs a verified domain).
+    email_provider: str = "none"
+    email_api_key: str = ""
+    email_from: str = ""  # the sender address you verified with the email service
+    email_from_name: str = "J-AGRIC AI"
+    email_daily_limit: int = 250  # stay under the provider's free daily allowance (Brevo free: 300 a day)
+    require_farmer_email: bool = False  # true = new farmers must give an email address
+    public_app_url: str = ""  # the live website address used in email links; Render's own address is used when empty
+    render_external_url: str = ""  # set by Render itself
+
+    # Community chat (room per LGA, plus a general room). Files are kept in the database.
+    chat_photo_max_bytes: int = 8 * 1024 * 1024  # a phone photo before it is shrunk
+    chat_voice_max_bytes: int = 2 * 1024 * 1024
+    chat_video_max_bytes: int = 12 * 1024 * 1024
+    chat_media_retention_days: int = 30  # pictures, voice notes and videos are removed after this long (0 = keep)
+    chat_messages_per_minute: int = 15  # per person
+    chat_media_per_day: int = 25  # per person
+
     # Farmer identity (NIN + face-checked photo)
     require_farmer_identity: bool = True  # new farmers must give a NIN and a clear face photo
     require_farmer_location: bool = True  # farmers must share their phone's location to register and to use the app
     # Privacy notice: new farmers must agree to it. Change privacy_version when the notice changes materially,
     # and every farmer is asked to read and accept it again.
     require_privacy_consent: bool = True
-    privacy_version: str = "2026-12-28"
+    privacy_version: str = "2026-12-29"
     privacy_operator: str = ""  # who runs the service, shown on the notice (for example an office or company name)
     privacy_contact: str = ""  # where people can ask about their data (email, phone or office)
     location_retention_days: int = 90  # a farmer's saved location is cleared if not refreshed for this long (0 = keep)
@@ -110,6 +129,15 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_database_url(cls, value: str) -> str:
         return normalize_database_url(value)
+
+    @field_validator("email_provider", mode="before")
+    @classmethod
+    def _blank_email_provider_is_none(cls, value: object) -> object:
+        return "none" if value is None or not str(value).strip() else str(value).strip().lower()
+
+    @property
+    def app_url(self) -> str:
+        return (self.public_app_url or self.render_external_url or "http://localhost:5173").strip().rstrip("/")
 
     @property
     def is_production(self) -> bool:

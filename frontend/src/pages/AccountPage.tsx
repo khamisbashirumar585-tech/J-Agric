@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import EmailSettings from "../components/EmailSettings";
 import IdentityCard from "../components/IdentityCard";
 import LocationCard from "../components/LocationCard";
 import { Alert } from "../components/ui";
@@ -49,6 +50,7 @@ export default function AccountPage() {
           <div><dt>Account type</dt><dd>{ROLE_LABELS[user.role]}</dd></div>
         </dl>
       </div>
+      <EmailSettings />
       {user.role === "farmer" && <IdentityCard />}
       {user.role === "farmer" && <LocationCard />}
       <form className="table-card form-grid" onSubmit={submit}>

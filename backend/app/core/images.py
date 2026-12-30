@@ -197,6 +197,13 @@ def prepare_chat_photo(value: str) -> tuple[bytes, str]:
         raise ValueError("The photo could not be read. Please take it again.") from error
     if not raw or len(raw) > MAX_CHAT_PHOTO_BYTES:
         raise ValueError("That photo is too large. Take it again or choose a smaller one.")
+    return shrink_photo(raw)
+
+
+def shrink_photo(raw: bytes) -> tuple[bytes, str]:
+    """Check bytes are really a picture and return a small JPEG of it, without EXIF or location data."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
     Image.MAX_IMAGE_PIXELS = 40_000_000
     try:
         picture = Image.open(io.BytesIO(raw))
