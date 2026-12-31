@@ -11,6 +11,7 @@ import {
   Languages,
   LayoutDashboard,
   LogOut,
+  FileText,
   Megaphone,
   Menu,
   MessagesSquare,
@@ -140,6 +141,7 @@ export default function PublicLayout() {
     }
     const list: NavItem[] = [home];
     if (isAdmin) list.push({ to: "/admin/operations", label: "Operations", icon: Activity });
+    if (isAdmin) list.push({ to: "/admin/reports", label: "Ministry report", icon: FileText });
     list.push({ to: "/admin/map", label: "Field map", icon: MapIcon });
     list.push({ to: "/programmes", label: "Programmes", icon: Megaphone });
     list.push({ to: "/community", label: "Community", icon: MessagesSquare });

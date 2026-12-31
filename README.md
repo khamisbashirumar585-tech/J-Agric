@@ -85,6 +85,10 @@ Open a store → **Connect a sensor** to get a key (shown once). Any device that
   4. Sign in as state admin, open **Email check**, and send a test.
 - The privacy notice version changed, so farmers are asked to agree again.
 
+## Ministry report
+
+Staff (LGA admin, state admin, super admin) open **Ministry report** (`/admin/reports`), choose a period (this month, last 3 months, this year, all time or exact dates) and, for state staff, one area or all of Jigawa. The report shows headline figures and tables by Local Government Area: farmers, verified IDs, women farmers, extension officers, complaints and resolution rates, programmes, seed and fertiliser requests, field visits, crop problems and main crops. It prints to A4 or saves as a PDF, and downloads as a CSV that opens in a spreadsheet. It holds totals only: no names, phone numbers, NINs or complaint text. An LGA admin always gets their own area only. Viewing and downloading are written to the audit log.
+
 ## Roles
 
 | Role | Can do |

@@ -42,6 +42,7 @@ const FieldMapPage = lazy(() => import("./pages/FieldMapPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 const EmailLinkPage = lazy(() => import("./pages/EmailLinkPage"));
 const AnnouncePage = lazy(() => import("./pages/AnnouncePage"));
+const MinistryReportPage = lazy(() => import("./pages/MinistryReportPage"));
 const EmailCheckPage = lazy(() => import("./pages/EmailCheckPage"));
 
 function NotFound() {
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="/email/verify" element={<EmailLinkPage mode="verify" />} />
               <Route path="/email/unsubscribe" element={<EmailLinkPage mode="unsubscribe" />} />
               <Route path="/admin/announce" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><AnnouncePage /></RequireRole>} />
+              <Route path="/admin/reports" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><MinistryReportPage /></RequireRole>} />
               <Route path="/admin/email-check" element={<RequireRole roles={["state_admin", "super_admin"]}><EmailCheckPage /></RequireRole>} />
               <Route path="/admin/ai-check" element={<RequireRole roles={["state_admin", "super_admin"]}><AiCheckPage /></RequireRole>} />
               <Route path="/admin/map" element={<RequireRole roles={["extension_officer", "lga_admin", "state_admin", "super_admin"]}><FieldMapPage /></RequireRole>} />

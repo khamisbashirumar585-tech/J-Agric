@@ -1298,3 +1298,42 @@ input[type="file"]::file-selector-button:hover { border-color: var(--primary); b
 @media (prefers-reduced-motion: reduce) {
   .community-photo.placeholder, .community-rec-dot { animation: none; }
 }
+
+/* -- Ministry report ------------------------------------------------------------------------------------------ */
+.report-sheet { margin-top: 18px; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.report-head h2 { margin: 2px 0 12px; font-size: 1.6rem; }
+.report-org { margin: 0; font-weight: 700; color: var(--muted); }
+.report-head dl { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; }
+.report-head dt { font-size: 0.8rem; color: var(--muted); }
+.report-head dd { margin: 0; font-weight: 700; }
+.report-headline { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 20px 0 8px; }
+.report-headline div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 2px; }
+.report-headline strong { font-size: 1.5rem; line-height: 1.1; overflow-wrap: anywhere; }
+.report-headline span { font-size: 0.85rem; color: var(--muted); }
+.report-section { margin-top: 24px; break-inside: avoid; }
+.report-section h3 { margin: 0 0 6px; font-size: 1.1rem; }
+.report-table-wrap { overflow-x: auto; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.report-table th, .report-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.report-table th { font-weight: 700; color: var(--muted); white-space: nowrap; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-notes { margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.82rem; color: var(--muted); }
+.report-notes p { margin: 2px 0; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  .report-sheet { border: 0; padding: 0; background: #fff; color: #000; }
+  .report-page .dashboard-heading, .report-page form { display: none !important; }
+  .report-headline div, .report-table th, .report-table td, .report-notes, .report-org, .report-head dt, .report-headline span { border-color: #bbb; color: #000; }
+  .report-table-wrap { overflow: visible; }
+  .report-table { font-size: 8.5pt; table-layout: auto; width: 100%; }
+  .report-table th { white-space: normal; }
+  .report-table th, .report-table td { padding: 2.5px 5px; line-height: 1.2; }
+  .report-section { margin-top: 14px; }
+  .report-table thead { display: table-header-group; }
+  .report-table tr { break-inside: avoid; }
+  .report-section { break-inside: auto; }
+  .report-section h3 { break-after: avoid; }
+  .report-headline { grid-template-columns: repeat(4, 1fr); }
+  .report-headline strong { font-size: 14pt; }
+  .site-shell, .app-content, #main-content, .dashboard-page { min-height: 0 !important; height: auto !important; }
+}

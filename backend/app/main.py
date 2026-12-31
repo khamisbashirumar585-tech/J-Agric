@@ -18,6 +18,7 @@ from app.api.locations import router as locations_router
 from app.api.notifications import router as notifications_router
 from app.api.officer_portal import router as officer_portal_router
 from app.api.programmes import router as programmes_router
+from app.api.ministry_report import router as ministry_report_router
 from app.api.reports import router as reports_router
 from app.api.farm import router as farm_router
 from app.api.inputs import router as inputs_router
@@ -144,6 +145,7 @@ for router in (
     programmes_router,
     notifications_router,
     reports_router,
+    ministry_report_router,
     privacy_router,
     ai_check_router,
     chat_router,
