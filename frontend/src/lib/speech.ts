@@ -20,7 +20,11 @@ export function recognitionCtor(): (new () => Recognition) | null {
 }
 
 export const canListen = () => recognitionCtor() !== null;
-export const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+import { aiVoiceKnownOn, speakAi, stopAiVoice, unlockAudio } from "./voice";
+
+const phoneCanSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+/** True when something can read aloud: the phone's own voice, or the AI voice once the server says it is on. */
+export const canSpeak = () => phoneCanSpeak() || aiVoiceKnownOn();
 
 export const MIC_ERRORS: Record<string, string> = {
   "not-allowed": "The microphone is blocked. Allow the microphone for this website in your browser settings.",
@@ -76,15 +80,16 @@ function pickVoice(lang: "en" | "ha"): SpeechSynthesisVoice | undefined {
 
 /** iPhones only let a page speak after a tap. Calling this inside a tap handler allows later automatic speech. */
 export function unlockSpeech(): void {
-  if (!canSpeak()) return;
+  unlockAudio();
+  if (!phoneCanSpeak()) return;
   const quiet = new SpeechSynthesisUtterance(" ");
   quiet.volume = 0;
   window.speechSynthesis.speak(quiet);
 }
 
 /** Read text aloud. Returns false when the phone has no voice for the language (Hausa voices are rare). */
-export function speak(text: string, lang: "en" | "ha", onEnd?: () => void): boolean {
-  if (!canSpeak()) return false;
+function speakOnPhone(text: string, lang: "en" | "ha", onEnd?: () => void): boolean {
+  if (!phoneCanSpeak()) return false;
   const voice = pickVoice(lang);
   if (lang === "ha" && !voice) return false;
   const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
@@ -103,5 +108,32 @@ export function speak(text: string, lang: "en" | "ha", onEnd?: () => void): bool
 }
 
 export function stopSpeaking(): void {
-  if (canSpeak()) window.speechSynthesis.cancel();
+  stopAiVoice();
+  if (phoneCanSpeak()) window.speechSynthesis.cancel();
+}
+
+export const NO_HAUSA_VOICE = "This phone has no Hausa voice installed, so it cannot read Hausa aloud. You can add one in the phone's text-to-speech settings.";
+
+/**
+ * Read text aloud. English uses the phone's own voice when it has one (instant and free). Hausa, and English on a phone with no
+ * voice, use the AI voice. If the AI voice fails, the phone's voice is the fallback. Call this inside a tap, after unlockSpeech().
+ * Returns what happened so the page can show a note: "" means speaking started or is on its way.
+ */
+export function speak(text: string, lang: "en" | "ha", hooks: { onEnd?: () => void; onNote?: (message: string) => void } = {}): void {
+  const { onEnd, onNote } = hooks;
+  stopSpeaking();
+  const phoneFirst = lang === "en";
+  if (phoneFirst && speakOnPhone(text, lang, onEnd)) return;
+  if (!aiVoiceKnownOn()) {
+    if (!speakOnPhone(text, lang, onEnd)) {
+      onNote?.(lang === "ha" ? NO_HAUSA_VOICE : "This phone cannot read aloud.");
+      onEnd?.();
+    }
+    return;
+  }
+  speakAi(text, lang, () => onEnd?.()).catch((error: Error) => {
+    if (speakOnPhone(text, lang, onEnd)) return;
+    onNote?.(error.message);
+    onEnd?.();
+  });
 }

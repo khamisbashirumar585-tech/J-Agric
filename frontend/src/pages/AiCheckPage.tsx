@@ -10,7 +10,8 @@ type Check = {
   image_provider: string; image_key_present: boolean; tests: Test[]; summary: string;
 };
 
-type ModelList = { ok: boolean; models: { name: string; kind: "text" | "picture" }[]; current: string; fallback: string; image_model: string; problem: string; technical: string };
+type VoiceCheck = { ok: boolean; summary: string; enabled: boolean; models: string[]; voice: string; model_used: string; ms: number; problem: string; technical: string; preview: string };
+type ModelList = { ok: boolean; models: { name: string; kind: "text" | "picture" | "voice" }[]; current: string; fallback: string; image_model: string; problem: string; technical: string };
 
 const yes = (value: boolean) => (value ? "Yes" : "No");
 
@@ -35,6 +36,9 @@ export default function AiCheckPage() {
   const [picture, setPicture] = useState<PictureCheck | null>(null);
   const [pictureLoading, setPictureLoading] = useState(false);
   const [pictureError, setPictureError] = useState("");
+  const [voice, setVoice] = useState<VoiceCheck | null>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
   const [models, setModels] = useState<ModelList | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState("");
@@ -72,6 +76,18 @@ export default function AiCheckPage() {
       setPictureError(errorMessage(caught, "The picture test could not run."));
     } finally {
       setPictureLoading(false);
+    }
+  }
+
+  async function runVoice() {
+    setVoiceLoading(true);
+    setVoiceError("");
+    try {
+      setVoice(await withLimit(api.post<VoiceCheck>("/ai/check-voice"), 70));
+    } catch (caught) {
+      setVoiceError(errorMessage(caught, "The voice test could not run."));
+    } finally {
+      setVoiceLoading(false);
     }
   }
 
@@ -136,7 +152,7 @@ export default function AiCheckPage() {
 
       <div className="table-card">
         <h2>Models my key can use</h2>
-        <p className="muted">Asks Google which models your key is allowed to use. Copy a name into GEMINI_MODEL (text) or IMAGE_MODEL (pictures) in Render.</p>
+        <p className="muted">Asks Google which models your key is allowed to use. Copy a name into GEMINI_MODEL (text), IMAGE_MODEL (pictures) or TTS_MODEL (voice) in Render.</p>
         <button type="button" className="button button-secondary" onClick={() => void loadModels()} disabled={modelsLoading}>
           <Sparkles size={18} /> {modelsLoading ? "Asking Google…" : models ? "Refresh the list" : "Show models my key can use"}
         </button>
@@ -150,9 +166,9 @@ export default function AiCheckPage() {
         )}
         {models && models.ok && (
           <>
-            {(["text", "picture"] as const).map((kind) => (
+            {(["text", "picture", "voice"] as const).map((kind) => (
               <div key={kind}>
-                <h3>{kind === "text" ? "For answers (GEMINI_MODEL)" : "For pictures (IMAGE_MODEL)"}</h3>
+                <h3>{kind === "text" ? "For answers (GEMINI_MODEL)" : kind === "picture" ? "For pictures (IMAGE_MODEL)" : "For the voice (TTS_MODEL)"}</h3>
                 {models.models.filter((m) => m.kind === kind).length === 0 ? <p className="muted">None listed for this key.</p> : (
                   <ul className="advice-list">
                     {models.models.filter((m) => m.kind === kind).map((m) => (
@@ -192,6 +208,35 @@ export default function AiCheckPage() {
                 <li className="advice-info">Google's free plan usually has no allowance for picture models. Turn on billing for your key in Google AI Studio (pictures cost a few cents each), then test again.</li>
                 <li className="advice-info">Or set IMAGE_MODEL to a picture model from the list above that your key can use.</li>
                 <li className="advice-info">Or use OpenAI for pictures: set IMAGE_PROVIDER to openai and add OPENAI_API_KEY.</li>
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="table-card">
+        <h2>AI voice</h2>
+        <p className="muted">Speaks one short Hausa sentence with Google's voice, so you can hear that Hausa read-aloud works. It uses a little of your Gemini allowance.</p>
+        <button type="button" className="button button-secondary" onClick={() => void runVoice()} disabled={voiceLoading}>
+          <Sparkles size={18} /> {voiceLoading ? "Making the voice… up to a minute" : voice ? "Test AI voice again" : "Test AI voice"}
+        </button>
+        {voiceLoading && <Spinner />}
+        <Alert kind="error">{voiceError}</Alert>
+        {voice && (
+          <>
+            <Alert kind={voice.ok ? "success" : "error"}>{voice.summary}</Alert>
+            {voice.ok && voice.preview && <audio controls src={voice.preview} style={{ width: "100%", maxWidth: 420 }} />}
+            {voice.ok && <small className="muted">{(voice.ms / 1000).toFixed(1)} s, {voice.model_used}, voice {voice.voice}</small>}
+            {!voice.ok && voice.problem && <p>{voice.problem}</p>}
+            {!voice.ok && voice.technical && <p className="muted"><strong>Reason from Google:</strong> {voice.technical}</p>}
+            {!voice.ok && /404|not found/i.test(voice.technical) && (
+              <ul className="advice-list">
+                <li className="advice-info">Your key may not be allowed to use the voice models. Use “Show models my key can use” above, find a model with “tts” in its name, and set TTS_MODEL in Render to it.</li>
+              </ul>
+            )}
+            {!voice.ok && /429|quota/i.test(voice.technical) && (
+              <ul className="advice-list">
+                <li className="advice-info">Google's free plan has a small allowance for voice. Turn on billing for your key in Google AI Studio, or wait and test again. Meanwhile read-aloud uses the phone's own voice.</li>
               </ul>
             )}
           </>

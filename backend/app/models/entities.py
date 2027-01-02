@@ -527,3 +527,18 @@ class EmailOutbox(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(400))
+
+
+class TranslationOverride(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A Hausa wording chosen by a reviewer. It wins over the text built into the app.
+
+    `reviewed` means a Hausa speaker has read this line and agreed it is right. A row can have the same wording as the
+    built-in text: that is how a reviewer approves a line without changing it.
+    """
+
+    __tablename__ = "translation_overrides"
+
+    english: Mapped[str] = mapped_column(String(800), unique=True, index=True)
+    hausa: Mapped[str] = mapped_column(String(1200))
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

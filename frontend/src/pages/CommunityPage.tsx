@@ -92,7 +92,7 @@ function Bubble({
             {message.kind === "voice" && message.media && !message.media.expired && <VoiceBubble message={message} />}
             {message.kind === "video" && message.media && !message.media.expired && <VideoBubble message={message} />}
             {message.media?.expired && <p className="community-note">{t("This file was removed to save space.")}</p>}
-            {message.body && <p className="community-text">{message.body}</p>}
+            {message.body && <p className="community-text" translate="no">{message.body}</p>}
           </>
         )}
         <p className="community-meta">
@@ -346,7 +346,7 @@ export default function CommunityPage() {
   }
 
   async function mute(message: ChatMessage) {
-    if (!window.confirm(`${t("Stop")} ${message.sender.name} ${t("from posting for 24 hours?")}`)) return;
+    if (!window.confirm(`${t("Prevent")} ${message.sender.name} ${t("from posting for 24 hours?")}`)) return;
     try {
       await api.post(`/chat/users/${message.sender.id}/mute`, { room: roomKey, hours: 24 });
       setNotice(`${message.sender.name} ${t("cannot post for 24 hours.")}`);

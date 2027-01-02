@@ -410,10 +410,10 @@ class GeminiProvider(AIProvider):
                 name = str(item.get("name", "")).removeprefix("models/")
                 if "generateContent" not in methods or not name.startswith("gemini"):
                     continue
-                found.append({"name": name, "kind": "picture" if "image" in name else "text"})
+                found.append({"name": name, "kind": "picture" if "image" in name else "voice" if "tts" in name else "text"})
         except (ValueError, AttributeError, TypeError) as error:
             raise AIUnavailableError("Google sent a list we could not read.") from error
-        return sorted(found, key=lambda m: (m["kind"] != "text", m["name"]))
+        return sorted(found, key=lambda m: (["text", "picture", "voice"].index(m["kind"]), m["name"]))
 
     # -- AIProvider -------------------------------------------------------------------------------
 

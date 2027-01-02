@@ -6,6 +6,7 @@ const Router = import.meta.env.VITE_ROUTER === "hash" ? HashRouter : BrowserRout
 import PublicLayout from "./components/PublicLayout";
 import { RequireRole } from "./lib/auth";
 import { AuthProvider } from "./lib/auth";
+import AutoTranslate from "./components/AutoTranslate";
 import { I18nProvider } from "./lib/i18n";
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
@@ -42,6 +43,7 @@ const FieldMapPage = lazy(() => import("./pages/FieldMapPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
 const EmailLinkPage = lazy(() => import("./pages/EmailLinkPage"));
 const AnnouncePage = lazy(() => import("./pages/AnnouncePage"));
+const HausaReviewPage = lazy(() => import("./pages/HausaReviewPage"));
 const MinistryReportPage = lazy(() => import("./pages/MinistryReportPage"));
 const EmailCheckPage = lazy(() => import("./pages/EmailCheckPage"));
 
@@ -61,6 +63,7 @@ export default function App() {
   return (
     <Router>
       <I18nProvider>
+        <AutoTranslate />
       <AuthProvider>
         <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}>
           <Routes>
@@ -90,6 +93,7 @@ export default function App() {
               <Route path="/admin/announce" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><AnnouncePage /></RequireRole>} />
               <Route path="/admin/reports" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><MinistryReportPage /></RequireRole>} />
               <Route path="/admin/email-check" element={<RequireRole roles={["state_admin", "super_admin"]}><EmailCheckPage /></RequireRole>} />
+              <Route path="/admin/hausa" element={<RequireRole roles={["state_admin", "super_admin"]}><HausaReviewPage /></RequireRole>} />
               <Route path="/admin/ai-check" element={<RequireRole roles={["state_admin", "super_admin"]}><AiCheckPage /></RequireRole>} />
               <Route path="/admin/map" element={<RequireRole roles={["extension_officer", "lga_admin", "state_admin", "super_admin"]}><FieldMapPage /></RequireRole>} />
               <Route path="/admin/operations" element={<RequireRole roles={["lga_admin", "state_admin", "super_admin"]}><OperationsPage /></RequireRole>} />

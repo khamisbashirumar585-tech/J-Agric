@@ -9,6 +9,8 @@ from sqlalchemy import text
 from app.api.administration import router as administration_router
 from app.api.ai_assistant import router as ai_assistant_router
 from app.api.ai_images import router as ai_images_router
+from app.api.ai_voice import router as ai_voice_router
+from app.api.i18n import router as i18n_router
 from app.api.ai_tools import router as ai_tools_router
 from app.api.auth import router as auth_router
 from app.api.complaints import router as complaints_router
@@ -132,6 +134,8 @@ for router in (
     ai_assistant_router,
     ai_tools_router,
     ai_images_router,
+    ai_voice_router,
+    i18n_router,
     storage_router,
     farm_router,
     markets_router,

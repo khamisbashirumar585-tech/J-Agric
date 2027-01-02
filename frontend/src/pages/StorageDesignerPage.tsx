@@ -7,6 +7,7 @@ import { Alert, SignInPrompt, Spinner } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/hooks";
+import { useT } from "../lib/i18n";
 import { DIMENSION_LABELS, safeRange, type CropInfo, type DesignData } from "../lib/storage";
 
 type Tailoring = { overview: string; local_adaptation: string; tips: string[]; mistakes_to_avoid: string[] };
@@ -22,6 +23,7 @@ function Bullets({ title, items }: { title: string; items: string[] }) {
 }
 
 export default function StorageDesignerPage() {
+  const t = useT();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const crops = useLoad(() => api.publicGet<CropInfo[]>("/storage/crops"), []);
@@ -115,7 +117,7 @@ export default function StorageDesignerPage() {
               </label>
               <label>How long will you store it?
                 <select value={months} onChange={(event) => setMonths(event.target.value)}>
-                  {[1, 2, 3, 6, 9, 12].map((value) => <option key={value} value={value}>{value} month{value > 1 ? "s" : ""}</option>)}
+                  {[1, 2, 3, 6, 9, 12].map((value) => <option key={value} value={value}>{value} {t(value > 1 ? "months" : "month")}</option>)}
                 </select>
               </label>
               <label>Answer language

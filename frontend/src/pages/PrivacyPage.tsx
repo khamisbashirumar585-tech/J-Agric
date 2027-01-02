@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { useLoad } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 
-type Info = { version: string; operator: string; contact: string; location_retention_days: number; outbreak_window_days: number; ai_provider: string; image_provider: string; email_provider?: string; chat_media_retention_days?: number };
+type Info = { version: string; operator: string; contact: string; location_retention_days: number; outbreak_window_days: number; ai_provider: string; image_provider: string; email_provider?: string; chat_media_retention_days?: number; voice_on?: boolean };
 
 const EMAIL_NAMES: Record<string, string> = { brevo: "Brevo", resend: "Resend" };
 
@@ -71,6 +71,7 @@ export default function PrivacyPage() {
           <li>{picture
             ? `${t("When you ask for an AI picture of a storage design, your description is sent to")} ${picture}.`
             : t("AI pictures of storage designs are not switched on at the moment.")}</li>
+          {data?.voice_on && <li>{`${t("When you press Listen, the text being read may be sent to")} ${AI_NAMES.gemini ?? "Google"} ${t("to turn it into speech. Nothing is sent until you press Listen.")}`}</li>}
           <li>{mailer
             ? `${t("Your email address and the text of the notices we email you are sent to")} ${mailer} ${t("so that they can deliver the email.")}`
             : t("Email notices are not switched on at the moment.")}</li>

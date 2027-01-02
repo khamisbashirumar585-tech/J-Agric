@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     image_provider: str = "none"
     openai_api_key: str = ""
     gemini_api_key: str = ""
+    # AI voice (reads answers aloud, including Hausa). "auto" = on when GEMINI_API_KEY is set; "none" turns it off.
+    tts_provider: str = "auto"
+    tts_model: str = "gemini-3.8-flash-tts"
+    tts_fallback_model: str = "gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview"  # tried in order (comma separated)
+    tts_voice: str = "Kore"
+    tts_daily_limit: int = 40  # spoken clips per person per day (repeat plays of the same text cost nothing)
     image_model: str = ""  # empty = the provider's default (gpt-image-1 / gemini-3.1-flash-image)
     image_quality: str = "medium"  # OpenAI only: low | medium | high
 

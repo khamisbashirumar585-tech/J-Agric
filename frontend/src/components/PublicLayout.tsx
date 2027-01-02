@@ -150,6 +150,7 @@ export default function PublicLayout() {
     if (isAdmin) list.push({ to: "/admin/id-cards", label: "ID cards", icon: IdCard });
     if (isAdmin) list.push({ to: "/admin/staff", label: "Staff", icon: Users });
     if (isStateLevel) list.push({ to: "/admin/ai-check", label: "AI check", icon: Sparkles });
+    if (isStateLevel) list.push({ to: "/admin/hausa", label: "Hausa review", icon: Languages });
     if (isStateLevel) list.push({ to: "/admin/email-check", label: "Email check", icon: Mail });
     if (isStateLevel) list.push({ to: "/admin/programmes", label: "Manage programmes", icon: Settings2 });
     list.push({ to: "/notifications", label: "Notifications", icon: Bell });

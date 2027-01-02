@@ -150,6 +150,8 @@ export const api = {
   },
   /** multipart/form-data POST (text fields plus an optional photo). */
   postForm: async <T>(path: string, form: FormData): Promise<T> => readJson<T>(await send(path, { method: "POST", body: form })),
+  /** JSON POST whose answer is a file (the spoken voice). */
+  postBlob: async (path: string, body?: unknown): Promise<Blob> => (await send(path, jsonInit("POST", body))).blob(),
   upload: async <T>(path: string, file: File): Promise<T> => {
     const form = new FormData();
     form.append("file", file);

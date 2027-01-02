@@ -8,6 +8,7 @@ import { fileToJpegDataUrl } from "../lib/photo";
 import { MIC_ERRORS, canListen, canSpeak, listen, speak, stopSpeaking, unlockSpeech } from "../lib/speech";
 import { formatDate } from "../lib/types";
 import { useI18n } from "../lib/i18n";
+import { useAiVoice } from "../lib/voice";
 
 const PREFILL_KEY = "jagric_prefill";
 const STARTERS = [
@@ -23,6 +24,7 @@ type Conversation = { id: string; title: string | null; language: string; create
 export default function AiAssistantPage() {
   const { user, loading: authLoading } = useAuth();
   const { lang: appLang, t } = useI18n();
+  useAiVoice(); // finds out whether the AI voice is on, so the Listen buttons can appear
   const [language, setLanguage] = useState<"en" | "ha">(appLang);
   const [message, setMessage] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -137,9 +139,8 @@ export default function AiAssistantPage() {
 
   function readAloud(text: string) {
     setVoiceNote("");
-    const started = speak(text, language, () => setSpeaking(false));
-    if (started) setSpeaking(true);
-    else setVoiceNote(language === "ha" ? t("This phone has no Hausa voice installed, so it cannot read Hausa aloud. You can add one in the phone's text-to-speech settings.") : t("This phone cannot read aloud."));
+    setSpeaking(true);
+    speak(text, language, { onEnd: () => setSpeaking(false), onNote: (message) => setVoiceNote(t(message)) });
   }
 
   function toggleMic() {

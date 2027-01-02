@@ -10,6 +10,7 @@ from app.models.entities import (
     ExtensionOfficer,
     FarmerIdentity,
     FarmerProfile,
+    TranslationOverride,
     FieldInspectionReport,
     GeneratedImage,
     LocalGovernmentArea,
@@ -31,6 +32,7 @@ from app.models.entities import (
 )
 
 __all__ = [
+    "TranslationOverride",
     "Base",
     "TimestampMixin",
     "UUIDPrimaryKeyMixin",

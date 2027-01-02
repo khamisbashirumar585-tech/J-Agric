@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from app.core.config import settings
+from app.core.voice import voice_enabled
 
 router = APIRouter(prefix="/privacy", tags=["Privacy"])
 
@@ -16,6 +17,7 @@ def privacy_info() -> dict:
         "outbreak_window_days": settings.outbreak_window_days,
         "ai_provider": settings.ai_provider.strip().lower(),
         "image_provider": settings.image_provider.strip().lower(),
+        "voice_on": voice_enabled(),
         "email_provider": settings.email_provider.strip().lower(),
         "chat_media_retention_days": settings.chat_media_retention_days,
     }

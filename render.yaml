@@ -56,5 +56,7 @@ services:
       - key: OPENAI_API_KEY
         sync: false                  # optional; only for AI pictures of storage designs
       - key: GEMINI_API_KEY
-        sync: false                  # optional; Gemini chat (AI_PROVIDER=gemini) and/or AI pictures (IMAGE_PROVIDER=gemini)
+        sync: false                  # optional; Gemini chat (AI_PROVIDER=gemini), AI pictures (IMAGE_PROVIDER=gemini) and the AI voice
+      - key: TTS_PROVIDER
+        value: auto                  # AI voice for Hausa: "auto" uses GEMINI_API_KEY when set; "none" turns it off
 
